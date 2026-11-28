@@ -2,11 +2,19 @@
 
 A live map of the planes over your city, drawn in text, running as your Windows desktop wallpaper.
 
-![FlightWall over Chennai](docs/screenshot.png)
+![FlightWall over Chennai](docs/demo.gif)
+
+The animation above is the real renderer fed with live data, one frame every fifth of a second.
 
 Planes are arrows coloured by height, with their callsign, type, altitude and speed. A radar sweep makes each plane glow as it
-passes, dots run ahead of every plane to show where it is going, and the nearest one is picked out. The airport nearest the
-centre is drawn with its runways. It sits behind your desktop icons and stops drawing when a window covers it.
+passes, dots run ahead of every plane to show where it is going, and the nearest one is picked out and written out in full
+("IndiGo A321neo"). The airport nearest the centre is drawn with its runways, and low planes close to it are tagged ARR or DEP.
+It sits behind your desktop icons and stops drawing when a window covers it.
+
+Things you can change in the settings window (right-click the tray icon, then "Change location or look"): the colour theme, including a
+colour-blind safe one; the text size; which screen it uses; what is written beside each plane; battery saving (at most 4 frames a second
+on battery); a list of callsign starts or aircraft types you want a notification for (for example `IGO, B744`); and an opt-in
+check for new versions. The last page of the setup shows a preview with made-up planes, drawn by the same code as the wallpaper.
 
 ## Install
 
@@ -52,9 +60,18 @@ Useful command-line switches, handy when changing the look without opening a win
     FlightWall.exe --frame out.bmp --bench 240                                            # how long a frame takes
     FlightWall.exe --install --startup --startmenu                                        # silent install using flightwall.ini next to it
     FlightWall.exe --uninstall
+    FlightWall.exe --selftest report.txt       # the built-in checks; exit code 0 means they all passed
+    FlightWall.exe --wizard --offscreen --page 3   # the setup window placed off the screen, installing and saving nothing, for screenshots
 
 Settings and a log are in `%LOCALAPPDATA%\FlightWall\` (`flightwall.ini`, `flightwall.log`). The log says why it paused, which window
 covered it, and which data source answered.
+
+## Tests
+
+`FlightWall.exe --selftest report.txt` runs the checks that have caught real bugs here: an empty sky read as a failed reply, the 180 degree
+line, settings out of range, and the name and notification lookups. The GitHub workflow in `.github/workflows/ci.yml` builds the program on
+Linux and runs these on a Windows machine for every push. Anything that draws on a real desktop (attaching behind the icons, pausing when a
+window covers it) can only be checked by looking at a real screen.
 
 ## What is tested, and what is not
 

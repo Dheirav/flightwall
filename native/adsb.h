@@ -19,3 +19,6 @@ void adsb_refresh_now(void);
 int adsb_snapshot(Aircraft *out, int max, AdsbStatus *st);   // copy of the latest data; returns the count
 // Test hook: load from a saved JSON file instead of the network.
 int adsb_load_fixture(const char *path, Aircraft *out, int max);
+
+// One HTTPS GET with a polite User-Agent. Returns 1 only for status 200, and then *out is a malloc'ed, NUL-terminated body to free.
+int fw_http_get(const wchar_t *host, const wchar_t *path, char **out, int *outLen, int *status);

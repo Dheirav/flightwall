@@ -1,4 +1,5 @@
 #include "render.h"
+#include "names.h"
 #include "world.h"
 #include <math.h>
 #include <stdio.h>
@@ -8,12 +9,14 @@
 #define PI 3.14159265358979
 typedef struct { uint32_t bg, land, coast, label, hud, ring, wave, hot, alt[5]; } Theme;   // all BGR, as GDI wants them
 #define RGBX(r, g, b) ((uint32_t)((r) | ((g) << 8) | ((b) << 16)))
-static const char *THEME_NAMES[] = { "dark", "amber", "green", "mono" };
+static const char *THEME_NAMES[] = { "dark", "amber", "green", "mono", "cb" };
+#define NTHEMES 5
 static const Theme THEMES[] = {
   { RGBX(7, 10, 15),  RGBX(34, 44, 58),  RGBX(78, 102, 132), RGBX(200, 208, 220), RGBX(135, 147, 165), RGBX(38, 54, 76),  RGBX(30, 46, 70),  RGBX(255, 255, 255), { RGBX(110, 120, 138), RGBX(255, 155, 61),  RGBX(255, 210, 61),  RGBX(91, 224, 192),  RGBX(124, 196, 255) } },
   { RGBX(10, 8, 5),   RGBX(48, 34, 16),  RGBX(110, 80, 36),  RGBX(255, 224, 168), RGBX(168, 134, 80),  RGBX(70, 50, 22),  RGBX(54, 40, 18),  RGBX(255, 250, 235), { RGBX(120, 102, 72),  RGBX(255, 122, 42),  RGBX(255, 166, 61),  RGBX(255, 210, 122), RGBX(255, 240, 200) } },
   { RGBX(4, 10, 6),   RGBX(20, 44, 30),  RGBX(48, 120, 76),  RGBX(156, 255, 180), RGBX(79, 165, 106),  RGBX(26, 66, 42),  RGBX(20, 54, 34),  RGBX(235, 255, 240), { RGBX(70, 100, 82),   RGBX(120, 200, 100), RGBX(170, 240, 110), RGBX(120, 255, 170), RGBX(210, 255, 220) } },
   { RGBX(10, 10, 10), RGBX(36, 36, 36),  RGBX(88, 88, 88),   RGBX(225, 225, 225), RGBX(136, 136, 136), RGBX(52, 52, 52),  RGBX(40, 40, 40),  RGBX(255, 255, 255), { RGBX(100, 100, 100), RGBX(150, 150, 150), RGBX(185, 185, 185), RGBX(220, 220, 220), RGBX(255, 255, 255) } },
+  { RGBX(7, 10, 15),  RGBX(34, 44, 58),  RGBX(78, 102, 132), RGBX(200, 208, 220), RGBX(135, 147, 165), RGBX(38, 54, 76),  RGBX(30, 46, 70),  RGBX(255, 255, 255), { RGBX(110, 120, 138), RGBX(213, 94, 0),    RGBX(240, 228, 66),  RGBX(86, 180, 233),  RGBX(204, 121, 167) } },
 };
 static const Theme *T = &THEMES[0];
 static uint32_t mixc(uint32_t a, uint32_t b, double t) { if (t < 0) t = 0; if (t > 1) t = 1;
@@ -34,6 +37,7 @@ typedef struct { int x, y; char text[8]; int major; } Stat; static Stat *apList;
 typedef struct { int x, y; const char *name; } CityPos; static CityPos *cityList; static int ncity;
 
 static double dlon(double lon, double centre) { double d = lon - centre; while (d > 180) d -= 360; while (d < -180) d += 360; return d; }   // east-west distance in degrees the short way round, so a map over Fiji or Chukotka does not split at 180
+static double near_focus_km(double lat, double lon);
 static void project(double lat, double lon, double *cx, double *cy) {
   double dx = dlon(lon, cfg.lon) * 111.32 * cosLat0, dy = (lat - cfg.lat) * 110.57;
   *cx = cols / 2.0 + dx / kmPerCol; *cy = rows / 2.0 - dy / kmPerRow;
@@ -41,6 +45,7 @@ static void project(double lat, double lon, double *cx, double *cy) {
 static unsigned hash2(int x, int y, int k) { unsigned h = (unsigned)x * 73856093u ^ (unsigned)y * 19349663u ^ (unsigned)k * 83492791u; h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15; return h; }
 
 /* ---- the land, filled row by row ------------------------------------------------------------------------- */
+static double near_focus_km(double lat, double lon) { if (focusAp < 0) return 1e9; const WorldAirport *ap = &WORLD_AIRPORTS[focusAp]; double dx = dlon(lon, ap->lon) * 111.32 * cos(ap->lat * PI / 180), dy = (lat - ap->lat) * 110.57; return sqrt(dx * dx + dy * dy); }
 static int cmpf(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return x < y ? -1 : x > y; }
 static void build_land(void) {
   memset(landMask, 0, (size_t)cols * rows);
@@ -138,7 +143,7 @@ static void build_static(void) {
 
 void render_setup(HDC dc, int W, int H) {
   render_free(); W_ = W; H_ = H; focusAp = -1; nfr = 0;
-  for (int i = 0; i < 4; i++) if (!_stricmp(cfg.theme, THEME_NAMES[i])) T = &THEMES[i];
+  for (int i = 0; i < NTHEMES; i++) if (!_stricmp(cfg.theme, THEME_NAMES[i])) T = &THEMES[i];
   fontPx = cfg.fontPx ? cfg.fontPx : (H / 62 < 10 ? 10 : H / 62);
   font = CreateFontA(-fontPx, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, FIXED_PITCH | FF_MODERN, "Consolas");
   HGDIOBJ old = SelectObject(dc, font); TEXTMETRICA tm; GetTextMetricsA(dc, &tm); SIZE sz; GetTextExtentPoint32A(dc, "MMMMMMMMMM", 10, &sz); SelectObject(dc, old);
@@ -283,10 +288,15 @@ void render_frame(HDC dc, double now, const Aircraft *ac, int n, const AdsbStatu
     char l1[40] = "", l2[40] = "";
     if (cfg.labCallsign) snprintf(l1, sizeof l1, "%s", a->flight[0] ? a->flight : a->hex);
     if (cfg.labType && a->type[0] && !a->ground) { size_t L = strlen(l1); snprintf(l1 + L, sizeof l1 - L, "%s%s", L ? " " : "", a->type); }
+    if (cfg.names && k == nearI && !a->ground) {   // the nearest plane gets its airline and aircraft written out; everyone else keeps the short codes, so the screen stays calm
+      const char *al = airline_name(a->flight), *tn = type_name(a->type);
+      if (al || tn) { snprintf(l1, sizeof l1, "%s%s%s", al ? al : "", al && tn ? " " : "", tn ? tn : (al ? "" : a->type)); if (cfg.labCallsign && a->flight[0] && al) { size_t L = strlen(l1); snprintf(l1 + L, sizeof l1 - L, " (%s)", a->flight); } } }
     if (cfg.labAlt && !a->ground) { if (a->hasAlt) { if (a->alt >= 18000) snprintf(l2, sizeof l2, "FL%03d", (int)(a->alt / 100 + 0.5)); else snprintf(l2, sizeof l2, "%dft", (int)(a->alt + 0.5));
         if (a->hasRate) { size_t L = strlen(l2); if (a->rate > 300) { l2[L] = '+'; l2[L + 1] = 0; } else if (a->rate < -300) { l2[L] = '-'; l2[L + 1] = 0; } } } }
     if (cfg.labSpeed && a->hasGs && !a->ground) { size_t L = strlen(l2); snprintf(l2 + L, sizeof l2 - L, "%s%dkt", L ? " " : "", (int)(a->gs + 0.5)); }
     if (k == nearI && !a->ground) { size_t L = strlen(l2); snprintf(l2 + L, sizeof l2 - L, "%s%.0fkm", L ? " " : "", nearKm); }
+    if (focusAp >= 0 && !a->ground && a->hasAlt && a->alt < 6000 && a->hasRate && near_focus_km(q[k].lat, q[k].lon) < 18) {   // low and close to the drawn airport: say whether it is coming or going
+      const char *tag = a->rate < -300 ? "ARR" : a->rate > 300 ? "DEP" : NULL; if (tag) { size_t L = strlen(l2); snprintf(l2 + L, sizeof l2 - L, "%s%s", L ? " " : "", tag); } }
     if (!l1[0] && l2[0]) { strcpy(l1, l2); l2[0] = 0; }
     if (!l1[0]) continue;
     Trail *tr = find_trail(a->hex); double age = tr ? now - tr->first : 99; if (age >= 0 && age < 2.0) { int reveal = (int)(age * 22); static const char noise[] = "#%&@*+=?/<>"; for (int c = reveal; l1[c]; c++) if (l1[c] != ' ') l1[c] = noise[hash2(q[k].x + c, q[k].y, frame) % 11]; for (int c = reveal - 4; l2[c < 0 ? 0 : c] && c < (int)strlen(l2); c++) if (c >= 0 && l2[c] != ' ') l2[c] = noise[hash2(q[k].x + c, q[k].y + 1, frame) % 11]; }
@@ -295,4 +305,21 @@ void render_frame(HDC dc, double now, const Aircraft *ac, int n, const AdsbStatu
     for (int t = 0; t < 6; t++) { int x = tries[t].x, y = tries[t].y; if (!free_span(x, y, n1) || (two && !free_span(x, y + 1, n2))) continue; put_text(x, y, l1, col); if (two) put_text(x, y + 1, l2, mixc(T->hud, T->hot, 0.6 * ping)); break; } }
 
   flush(dc);
+}
+
+/* ---- self-test (run by `FlightWall.exe --selftest out.txt`, and by the automatic build) ------------------------------ */
+int render_selftest(HDC dc, FILE *out) {
+  int bad = 0;
+#define CHECK(c, what) do { if (!(c)) { fprintf(out, "FAIL %s\n", what); bad++; } else fprintf(out, "ok   %s\n", what); } while (0)
+  CHECK(fabs(dlon(-179.9, 179.9) - 0.2) < 1e-9, "east-west distance across the 180 degree line, going east");
+  CHECK(fabs(dlon(179.9, -179.9) + 0.2) < 1e-9, "east-west distance across the 180 degree line, going west");
+  CHECK(fabs(dlon(10, 350) - 20) < 1e-9, "east-west distance across the 0 to 360 wrap");
+  FwConfig save = cfg; cfg.lat = -17.75; cfg.lon = 179.9; cfg.radiusKm = 80; render_setup(dc, 1920, 1080);
+  double xe, ye, xw, yw, xc, yc; project(-17.75, 179.95, &xe, &ye); project(-17.75, -179.95, &xw, &yw); project(cfg.lat, cfg.lon, &xc, &yc);
+  CHECK(xw > xe && fabs((xw - xe) - 0.1 * 111.32 * cosLat0 / kmPerCol) < 0.5, "either side of the 180 line is 0.1 degree apart on the map");
+  CHECK(fabs(ye - yw) < 1e-9, "both sides of the 180 line are on the same row");
+  CHECK(fabs(xc - homeX) < 1e-6 && fabs(yc - homeY) < 1e-6, "the centre of the map projects to the home cell");
+  CHECK(xe > homeX && xw > homeX, "places east of the centre are drawn to the right, across the 180 line too");
+  render_free(); cfg = save; return bad;
+#undef CHECK
 }

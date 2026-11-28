@@ -16,6 +16,8 @@
 #include "adsb.h"
 #include "render.h"
 #include "install.h"
+#include "names.h"
+#include "update.h"
 
 static FILE *logfile; static char logPath[MAX_PATH], exePath[MAX_PATH], exeDir[MAX_PATH];
 static char logPathCopy[MAX_PATH];
@@ -134,16 +136,45 @@ static void attach_to_desktop(void) {
 
 /* ---- tray, power, covered-desktop detection -------------------------------------------------------------------------- */
 #define WM_TRAY (WM_APP + 1)
-enum { ID_PAUSE = 1, ID_REFRESH, ID_LOCATION, ID_LOG, ID_STARTUP, ID_UNINSTALL, ID_QUIT };
+enum { ID_PAUSE = 1, ID_REFRESH, ID_LOCATION, ID_LOG, ID_STARTUP, ID_UPDATE, ID_UNINSTALL, ID_QUIT };
+#define WM_TRAY_BALLOON (WM_APP + 2)
+static char balloonText[200]; static HWND trayWndG;
 static NOTIFYICONDATAA nid; static HICON trayIcon;
 static void tray_add(HWND owner) { trayIcon = LoadIconA(GetModuleHandleA(NULL), MAKEINTRESOURCEA(1)); if (!trayIcon) trayIcon = LoadIconA(NULL, IDI_APPLICATION);
   memset(&nid, 0, sizeof nid); nid.cbSize = sizeof nid; nid.hWnd = owner; nid.uID = 1; nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP; nid.uCallbackMessage = WM_TRAY; nid.hIcon = trayIcon; strcpy(nid.szTip, "FlightWall"); Shell_NotifyIconA(NIM_ADD, &nid); }
 static void tray_remove(void) { Shell_NotifyIconA(NIM_DELETE, &nid); }
+static void tray_balloon(const char *text) {   // a Windows notification from the tray icon
+  nid.uFlags |= NIF_INFO; nid.dwInfoFlags = NIIF_INFO; snprintf(nid.szInfoTitle, sizeof nid.szInfoTitle, "FlightWall"); snprintf(nid.szInfo, sizeof nid.szInfo, "%s", text); Shell_NotifyIconA(NIM_MODIFY, &nid); nid.uFlags &= ~NIF_INFO;
+}
+static void check_watch(void) {   // tell the user when a plane they asked about shows up (once per aircraft per half hour)
+  static Aircraft ac[MAX_AC]; AdsbStatus st; int n = adsb_snapshot(ac, MAX_AC, &st); if (!st.ok) return;
+  static struct { char hex[8]; double at; } seen[64]; static int ns; double now = fw_now();
+  for (int i = 0; i < n; i++) {
+    if (!watch_matches(cfg.watch, ac[i].flight, ac[i].type, ac[i].hex)) continue;
+    int known = 0; for (int k = 0; k < ns; k++) if (!strcmp(seen[k].hex, ac[i].hex) && now - seen[k].at < 1800) { known = 1; break; } if (known) continue;
+    int slot = ns < 64 ? ns++ : 0; if (ns == 64) { double oldest = 1e18; for (int k = 0; k < 64; k++) if (seen[k].at < oldest) { oldest = seen[k].at; slot = k; } }
+    snprintf(seen[slot].hex, sizeof seen[slot].hex, "%s", ac[i].hex); seen[slot].at = now;
+    double d = ac[i].lon - cfg.lon; if (d > 180) d -= 360; if (d < -180) d += 360; double dx = d * 111.32 * cos(cfg.lat * 3.14159265358979 / 180), dy = (ac[i].lat - cfg.lat) * 110.57, km = sqrt(dx * dx + dy * dy);
+    const char *al = airline_name(ac[i].flight), *tn = type_name(ac[i].type); char msg[200], alt[40] = "";
+    if (ac[i].ground) snprintf(alt, sizeof alt, ", on the ground"); else if (ac[i].hasAlt) snprintf(alt, sizeof alt, ", %d ft", (int)(ac[i].alt + 0.5));
+    snprintf(msg, sizeof msg, "%s%s%s%s%s%s, %.0f km away%s", al ? al : "", al ? " " : "", tn ? tn : ac[i].type, ac[i].type[0] || tn ? " " : "", ac[i].flight[0] ? ac[i].flight : ac[i].hex, "", km, alt);
+    logmsg("watch: %s", msg); tray_balloon(msg); break; }   // one notification per check, so a flock of matches does not bury the screen
+}
+static DWORD WINAPI update_thread(LPVOID manual) {   // asks GitHub which release is newest: only when the user chose it, never in secret
+  if (!manual) Sleep(30000);
+  char tag[40] = "", url[200] = ""; int ok = update_latest(tag, sizeof tag, url, sizeof url); char m[240];
+  if (manual) {
+    if (!ok) MessageBoxA(NULL, "Could not check for updates right now. GitHub may be unreachable, or no release has been published yet.", "FlightWall", MB_OK | MB_ICONINFORMATION);
+    else if (version_newer(tag, FW_VERSION)) { snprintf(m, sizeof m, "FlightWall %s is available (you have %s).\n\nOpen the download page?", tag, FW_VERSION); if (MessageBoxA(NULL, m, "FlightWall", MB_YESNO | MB_ICONINFORMATION) == IDYES) ShellExecuteA(NULL, "open", url, NULL, NULL, SW_SHOWNORMAL); }
+    else { snprintf(m, sizeof m, "You have the latest version (%s).", FW_VERSION); MessageBoxA(NULL, m, "FlightWall", MB_OK | MB_ICONINFORMATION); } }
+  else if (ok && version_newer(tag, FW_VERSION)) { snprintf(balloonText, sizeof balloonText, "FlightWall %s is available. Right-click this icon and choose Check for updates.", tag); PostMessageA(trayWndG, WM_TRAY_BALLOON, 0, 0); }
+  return 0;
+}
 static void tray_menu(HWND owner) {
   HMENU m = CreatePopupMenu();
   AppendMenuA(m, MF_STRING, ID_PAUSE, paused_manual ? "Resume" : "Pause"); AppendMenuA(m, MF_STRING, ID_REFRESH, "Refresh now");
   AppendMenuA(m, MF_SEPARATOR, 0, NULL); AppendMenuA(m, MF_STRING, ID_LOCATION, "Change location or look...");
-  AppendMenuA(m, MF_STRING | (fw_startup_installed() ? MF_CHECKED : 0), ID_STARTUP, "Start with Windows"); AppendMenuA(m, MF_STRING, ID_LOG, "Open log");
+  AppendMenuA(m, MF_STRING | (fw_startup_installed() ? MF_CHECKED : 0), ID_STARTUP, "Start with Windows"); AppendMenuA(m, MF_STRING, ID_UPDATE, "Check for updates..."); AppendMenuA(m, MF_STRING, ID_LOG, "Open log");
   AppendMenuA(m, MF_SEPARATOR, 0, NULL); AppendMenuA(m, MF_STRING, ID_UNINSTALL, "Uninstall..."); AppendMenuA(m, MF_STRING, ID_QUIT, "Quit");
   POINT pt; GetCursorPos(&pt); SetForegroundWindow(owner); int cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0, owner, NULL); DestroyMenu(m);
   if (cmd == ID_PAUSE) { paused_manual = !paused_manual; logmsg(paused_manual ? "paused from tray" : "resumed from tray"); }
@@ -151,17 +182,18 @@ static void tray_menu(HWND owner) {
   else if (cmd == ID_LOCATION) ShellExecuteA(NULL, "open", exePath, "--reconfigure", exeDir, SW_SHOWNORMAL);
   else if (cmd == ID_LOG) ShellExecuteA(NULL, "open", logPath, NULL, exeDir, SW_SHOWNORMAL);
   else if (cmd == ID_STARTUP) fw_startup_set(exePath, exeDir, !fw_startup_installed());
+  else if (cmd == ID_UPDATE) { HANDLE t = CreateThread(NULL, 0, update_thread, (LPVOID)1, 0, NULL); if (t) CloseHandle(t); }
   else if (cmd == ID_UNINSTALL) { if (MessageBoxA(owner, "Remove FlightWall and its settings from this PC?", "FlightWall", MB_YESNO | MB_ICONQUESTION) == IDYES) { fw_uninstall(); PostQuitMessage(0); } }
   else if (cmd == ID_QUIT) PostQuitMessage(0);
 }
-static LRESULT CALLBACK trayproc(HWND h, UINT m, WPARAM w, LPARAM l) { if (m == WM_TRAY) { if (l == WM_RBUTTONUP || l == WM_LBUTTONUP) tray_menu(h); return 0; } if (m == WM_CLOSE) { PostQuitMessage(0); return 0; } return DefWindowProcA(h, m, w, l); }
+static LRESULT CALLBACK trayproc(HWND h, UINT m, WPARAM w, LPARAM l) { if (m == WM_TRAY_BALLOON) { tray_balloon(balloonText); return 0; } if (m == WM_TRAY) { if (l == WM_RBUTTONUP || l == WM_LBUTTONUP) tray_menu(h); return 0; } if (m == WM_CLOSE) { PostQuitMessage(0); return 0; } return DefWindowProcA(h, m, w, l); }
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
   switch (m) {
     case WM_PAINT: { PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps); BitBlt(dc, 0, 0, scrW, scrH, memdc, 0, 0, SRCCOPY); EndPaint(h, &ps); return 0; }
     case WM_ERASEBKGND: return 1;
     case WM_PRINTCLIENT: BitBlt((HDC)w, 0, 0, scrW, scrH, memdc, 0, 0, SRCCOPY); return 0;
     case WM_WTSSESSION_CHANGE: if (w == WTS_SESSION_LOCK) paused_lock = 1; else if (w == WTS_SESSION_UNLOCK) paused_lock = 0; return 0;
-    case WM_POWERBROADCAST: if (w == PBT_APMRESUMEAUTOMATIC || w == PBT_APMRESUMESUSPEND) { displayChanged = 1; adsb_refresh_now(); logmsg("woke from sleep: re-checking the screen and asking for fresh data"); } else if (w == PBT_POWERSETTINGCHANGE) { POWERBROADCAST_SETTING *s = (POWERBROADCAST_SETTING *)l; if (s->DataLength >= 4) paused_display = (*(DWORD *)s->Data == 0); } return TRUE;
+    case WM_POWERBROADCAST: if (w == PBT_APMPOWERSTATUSCHANGE) { return TRUE; } else if (w == PBT_APMRESUMEAUTOMATIC || w == PBT_APMRESUMESUSPEND) { displayChanged = 1; adsb_refresh_now(); logmsg("woke from sleep: re-checking the screen and asking for fresh data"); } else if (w == PBT_POWERSETTINGCHANGE) { POWERBROADCAST_SETTING *s = (POWERBROADCAST_SETTING *)l; if (s->DataLength >= 4) paused_display = (*(DWORD *)s->Data == 0); } return TRUE;
     case WM_CLOSE: PostQuitMessage(0); return 0;
     case WM_DISPLAYCHANGE: case 0x02E0: displayChanged = 1; return 0;
   }
@@ -192,11 +224,17 @@ static void unregister_notifications(void) { if (hwnd) WTSUnRegisterSessionNotif
 static void register_notifications(void) { WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
   GUID g = { 0x6fe69556, 0x704a, 0x47a0, { 0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47 } }; powerNotify = RegisterPowerSettingNotification(hwnd, &g, DEVICE_NOTIFY_WINDOW_HANDLE); }
 static BOOL CALLBACK monproc(HMONITOR h, HDC dc, LPRECT r, LPARAM lp) { (void)dc; (void)r; struct { RECT *r; int *n; HMONITOR prim; } *c = (void *)lp; if (h == c->prim || *c->n >= 8) return TRUE; MONITORINFO mi = { sizeof mi }; GetMonitorInfoA(h, &mi); c->r[(*c->n)++] = mi.rcMonitor; return TRUE; }
+int fw_list_monitors(RECT *out, int max) {   // primary first, then the others in the order Windows lists them
+  int nm = 0; HMONITOR prim = MonitorFromPoint((POINT){ 0, 0 }, MONITOR_DEFAULTTOPRIMARY); MONITORINFO mi = { sizeof mi }; GetMonitorInfoA(prim, &mi); out[nm++] = mi.rcMonitor;
+  struct { RECT *r; int *n; HMONITOR prim; } ctx = { out, &nm, prim }; if (max >= 8) EnumDisplayMonitors(NULL, NULL, monproc, (LPARAM)&ctx); return nm;
+}
 static void pick_monitor(int *mx, int *my, int *w, int *h) {
-  RECT mons[8]; int nm = 0; HMONITOR prim = MonitorFromPoint((POINT){ 0, 0 }, MONITOR_DEFAULTTOPRIMARY); MONITORINFO mi = { sizeof mi }; GetMonitorInfoA(prim, &mi); mons[nm++] = mi.rcMonitor;
-  EnumDisplayMonitors(NULL, NULL, monproc, (LPARAM)&(struct { RECT *r; int *n; HMONITOR prim; }){ mons, &nm, prim });
+  RECT mons[8]; int nm = fw_list_monitors(mons, 8);
   int idx = cfg.monitor; if (idx < 0 || idx >= nm) idx = 0; *mx = mons[idx].left; *my = mons[idx].top; *w = mons[idx].right - mons[idx].left; *h = mons[idx].bottom - mons[idx].top;
 }
+static int battNow;   // running on battery with the saver on: draw fewer frames
+static int on_battery(void) { SYSTEM_POWER_STATUS s; return GetSystemPowerStatus(&s) && s.ACLineStatus == 0; }
+static DWORD base_ms(void) { int f = cfg.fps; if (battNow && f > 4) f = 4; return 1000 / f; }
 static volatile int wakeCheck; static volatile DWORD wakeAt;
 static void CALLBACK on_window_event(HWINEVENTHOOK h, DWORD ev, HWND w, LONG idObj, LONG idChild, DWORD thr, DWORD t) { (void)h; (void)ev; (void)w; (void)idObj; (void)idChild; (void)thr; (void)t; wakeCheck = 1; wakeAt = GetTickCount(); }
 static void pump(void) { MSG m; while (PeekMessageA(&m, NULL, 0, 0, PM_REMOVE)) { if (m.message == WM_QUIT) quitRequested = 1; TranslateMessage(&m); DispatchMessageA(&m); } }
@@ -238,6 +276,9 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--reconfigure")) wizardMode = 1;
     else if (!strcmp(argv[i], "--page") && i + 1 < argc) wizardPage = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--autoclose") && i + 1 < argc) autoClose = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "--updatecheck") && i + 1 < argc) { char tag[40] = "", url[200] = ""; int ok = update_latest(tag, sizeof tag, url, sizeof url); FILE *f = fopen(argv[++i], "w"); if (f) { fprintf(f, "ok=%d tag=%s newer_than_%s=%d url=%s\n", ok, tag, FW_VERSION, ok && version_newer(tag, FW_VERSION), url); fclose(f); } return ok ? 0 : 1; }
+    else if (!strcmp(argv[i], "--offscreen")) fw_wizard_offscreen = 1;
+    else if (!strcmp(argv[i], "--selftest") && i + 1 < argc) return fw_selftest(argv[++i]);
     else if (!strcmp(argv[i], "--run")) doRun = 1;
     else if (!strcmp(argv[i], "--quit")) doQuit = 1;
     else if (!strcmp(argv[i], "--uninstall")) { int ok = fw_uninstall(); return ok ? 0 : 1; }
@@ -286,13 +327,14 @@ int main(int argc, char **argv) {
   logmsg("desktop icons hidden: %d; attaching with strategy %d", lastHidden, cfg.attach);
   redraw(); attach_to_desktop(); log_desktop_tree("after attaching"); render_invalidate(); redraw();
   WNDCLASSA tc = { 0 }; tc.lpfnWndProc = trayproc; tc.hInstance = wc.hInstance; tc.lpszClassName = "FlightWallTray"; RegisterClassA(&tc);
-  HWND trayWnd = CreateWindowExA(0, tc.lpszClassName, "", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, wc.hInstance, NULL); tray_add(trayWnd);
+  HWND trayWnd = CreateWindowExA(0, tc.lpszClassName, "", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, wc.hInstance, NULL); trayWndG = trayWnd; tray_add(trayWnd);
+  if (cfg.updateCheck) { HANDLE t = CreateThread(NULL, 0, update_thread, (LPVOID)0, 0, NULL); if (t) CloseHandle(t); }
   register_notifications();
   // Windows tells us the instant windows are minimised (Win+D) or the foreground changes, so the wallpaper wakes at once instead of at its next look.
   SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, NULL, on_window_event, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
   SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, NULL, on_window_event, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
 
-  DWORD baseMs = 1000 / cfg.fps, frameMs = baseMs, lastOccl = 0, lastIni = 0, visibleSince = 0, recheckAt = 0; int paused = 0, attachVerified = 0, attachTry = 0; double ema = 0;
+  battNow = cfg.batterySaver && on_battery(); DWORD baseMs = base_ms(), frameMs = baseMs, lastWatch = 0, lastBatt = 0, lastOccl = 0, lastIni = 0, visibleSince = 0, recheckAt = 0; int paused = 0, attachVerified = 0, attachTry = 0; double ema = 0;
   for (;;) {
     DWORD r = MsgWaitForMultipleObjects(1, &quitEv, FALSE, paused ? 200 : frameMs, QS_ALLINPUT); if (r == WAIT_OBJECT_0) break;
     pump(); if (quitRequested) break; DWORD now = GetTickCount();
@@ -302,10 +344,12 @@ int main(int argc, char **argv) {
     if (now - lastIni > 2000) { lastIni = now;
       if (cfg_changed()) { FwConfig old = cfg; int keep = cfg.attach; cfg_load(); logmsg("settings changed"); autoAttach = cfg.attach == 7; cfg.attach = autoAttach ? keep : cfg.attach;
         if (old.lat != cfg.lat || old.lon != cfg.lon || old.radiusKm != cfg.radiusKm || old.fontPx != cfg.fontPx || strcmp(old.theme, cfg.theme)) apply_layout();
-        baseMs = 1000 / cfg.fps; frameMs = baseMs; render_invalidate(); redraw(); }
+        battNow = cfg.batterySaver && on_battery(); baseMs = base_ms(); frameMs = baseMs; render_invalidate(); redraw(); }
       if (autoAttach && icons_hidden() != lastHidden) { lastHidden = !lastHidden; cfg.attach = lastHidden ? 5 : 7; logmsg("desktop icons are now %s: re-attaching with strategy %d", lastHidden ? "hidden" : "shown", cfg.attach);
         recreate_window(); attachVerified = 0; attachTry = 0; visibleSince = 0; } }
-    if (wakeCheck || now - lastOccl > (paused ? 200 : 500)) { wakeCheck = 0; lastOccl = now; int p = paused_lock || paused_display || paused_manual || desktop_covered(); if (p != paused) { paused = p; adsb_set_paused(paused); if (paused) logmsg("paused (%s)", paused_lock ? "session locked" : paused_display ? "display off" : paused_manual ? "paused from the tray menu" : coverWhy[0] ? coverWhy : "full-screen app"); else { DWORD lag = wakeAt ? GetTickCount() - wakeAt : 0; logmsg("resumed (%lu ms after Windows reported the change)", (unsigned long)lag); wakeAt = 0; render_invalidate(); } } }
+    if (wakeCheck || now - lastOccl > (paused ? 200 : 500)) { wakeCheck = 0; lastOccl = now; int p = paused_lock || paused_display || paused_manual || desktop_covered(); if (p != paused) { paused = p; adsb_set_paused(paused && !(cfg.watch[0] && !paused_lock && !paused_display && !paused_manual)); if (paused) logmsg("paused (%s)", paused_lock ? "session locked" : paused_display ? "display off" : paused_manual ? "paused from the tray menu" : coverWhy[0] ? coverWhy : "full-screen app"); else { DWORD lag = wakeAt ? GetTickCount() - wakeAt : 0; logmsg("resumed (%lu ms after Windows reported the change)", (unsigned long)lag); wakeAt = 0; render_invalidate(); } } }
+    if (now - lastBatt > 5000) { lastBatt = now; int nb = cfg.batterySaver && on_battery(); if (nb != battNow) { battNow = nb; baseMs = base_ms(); frameMs = baseMs; logmsg(nb ? "on battery: drawing at most 4 frames a second" : "on mains power: back to %d frames a second", cfg.fps); } }
+    if (cfg.watch[0] && now - lastWatch > 3000) { lastWatch = now; check_watch(); }
     if (displayChanged) { displayChanged = 0; int mx, my, w, h; pick_monitor(&mx, &my, &w, &h);
       if (mx != g_monX || my != g_monY || w != scrW || h != scrH) { g_monX = mx; g_monY = my; create_dib(w, h); POINT org = { mx, my }; HWND par = GetParent(hwnd); if (par) ScreenToClient(par, &org);
         SetWindowPos(hwnd, NULL, org.x, org.y, w, h, SWP_NOZORDER | SWP_NOACTIVATE); apply_layout(); redraw(); } }

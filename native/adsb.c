@@ -69,7 +69,7 @@ int adsb_load_fixture(const char *path, Aircraft *out, int max) {
 }
 
 /* ---- the network side ------------------------------------------------------------------------------------ */
-static int http_get(const wchar_t *host, const wchar_t *path, char **out, int *outLen, int *status) {
+int fw_http_get(const wchar_t *host, const wchar_t *path, char **out, int *outLen, int *status) {   // also used by the update check
   *out = NULL; *outLen = 0; *status = 0; int ok = 0;
   HINTERNET s = WinHttpOpen(L"FlightWall/1.3 (free hobby wallpaper app; about one request every 10 s)", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, NULL, NULL, 0);
   if (!s) s = WinHttpOpen(L"FlightWall/1.3 (free hobby wallpaper app; about one request every 10 s)", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, NULL, NULL, 0);
@@ -115,7 +115,7 @@ static DWORD WINAPI worker(LPVOID arg) {
         else if (SOURCES[s].dailyCap && usedToday[s] >= SOURCES[s].dailyCap) snprintf(why, sizeof why, "daily limit reached");
         else {
           wchar_t path[96]; swprintf(path, 96, SOURCES[s].fmt, qLat, qLon, qNm); char *buf; int len, status; usedToday[s]++;
-          if (http_get(SOURCES[s].host, path, &buf, &len, &status)) { got = adsb_parse(buf, len, tmp, MAX_AC, fw_now()); free(buf); if (got >= 0) { used = SOURCES[s].name; break; } snprintf(why, sizeof why, "unreadable reply"); coolUntil[s] = nowMs + 20000; }
+          if (fw_http_get(SOURCES[s].host, path, &buf, &len, &status)) { got = adsb_parse(buf, len, tmp, MAX_AC, fw_now()); free(buf); if (got >= 0) { used = SOURCES[s].name; break; } snprintf(why, sizeof why, "unreadable reply"); coolUntil[s] = nowMs + 20000; }
           else if (status) { snprintf(why, sizeof why, "HTTP %d", status); coolUntil[s] = nowMs + ((status == 429 || status == 403) ? 15 * 60 * 1000 : 20000); }   // told to stop: stay away, do not hammer
           else { snprintf(why, sizeof why, "no answer"); coolUntil[s] = nowMs + 20000; }
         }

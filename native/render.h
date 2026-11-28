@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 #include <stdint.h>
+#include <stdio.h>
 #include "config.h"
 #include "adsb.h"
 // Draws the whole picture as text: a grid of characters, one font, one colour per character. Only the cells that
@@ -12,3 +13,4 @@ void render_invalidate(void);                            // force the next frame
 int render_query_nm(void);                               // how far from the centre the data request must reach to fill the screen
 uint32_t render_bg_bgr(void);
 void render_free(void);
+int render_selftest(HDC dc, FILE *out);                 // map-projection checks; returns the number that failed

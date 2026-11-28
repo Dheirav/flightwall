@@ -1,6 +1,6 @@
 # Sending FlightWall to someone
 
-Send them one file: **FlightWall-Setup.exe** (about 1.9 MB, version 1.3). It is the wizard and the wallpaper in one program.
+Send them one file: **FlightWall-Setup.exe** (about 2.1 MB, version 1.3). It is the wizard and the wallpaper in one program.
 
 ## What they do
 1. Save the file and double-click it.
@@ -48,6 +48,14 @@ It happened once (a Trojan-category quarantine on a friend's PC), while a Defend
   of the screen instead of behind the icons (it switches back by itself if icons are turned on).
 - Some antivirus programs distrust any new, unsigned program. If one blocks it, it is a false alarm, but they should
   decide that themselves.
+
+## What is new in this version
+- The setup's last page shows a preview of the map before you install.
+- Choose which screen it uses, a colour-blind safe theme, and battery saving.
+- The nearest plane is written out in full ("IndiGo A321neo"); low planes near the airport are tagged ARR or DEP.
+- Optional notifications when a callsign start or aircraft type you list appears (for example IGO, B744).
+- Optional check for new versions (asks GitHub; off unless you tick it, also in the tray menu).
+- The city search covers every place of 15,000 people or more.
 
 ## What it shows
 A map of their region in text, with the planes as arrows coloured by altitude, a radar sweep that makes planes glow as it

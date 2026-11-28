@@ -10,7 +10,7 @@ extern const WorldRing WORLD_LAND_RINGS[]; extern const int WORLD_LAND_NRINGS;
 extern const WorldPlace WORLD_PLACES[]; extern const int WORLD_NPLACES;
 extern const WorldAirport WORLD_AIRPORTS[]; extern const int WORLD_NAIRPORTS;
 // Fine place names for the map labels (GeoNames, every place over 15,000 people). lat and lon are degrees times 10000; off is an offset into WORLD_LABEL_NAMES.
-typedef struct { uint32_t off; int32_t lat, lon, pop; } WorldLabel;
+typedef struct { uint32_t off; int32_t lat, lon, pop; char cc[3]; } WorldLabel;   // cc: two-letter country code
 extern const WorldLabel WORLD_LABELS[]; extern const int WORLD_NLABELS; extern const char WORLD_LABEL_NAMES[];
 // Runways (lat and lon are degrees times 100000), grouped under the airport's IATA code.
 typedef struct { char iata[4]; int32_t lat1, lon1, lat2, lon2; char le[4], he[4]; } WorldRunway;

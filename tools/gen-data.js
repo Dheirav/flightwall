@@ -38,9 +38,9 @@ const ap = rd('ne_10m_airports.geojson').features.map(f => ({ p: f.properties, c
 
 // ---- fine place names for the map labels: GeoNames cities15000 (every place over 15,000 people, CC BY 4.0) -------------------
 const labels = fs.readFileSync(path.join(cache, 'cities15000.txt'), 'utf8').split('\n').filter(Boolean).map(l => l.split('\t'))
-  .map(r => ({ name: ascii(r[2] || r[1]), lat: +r[4], lon: +r[5], pop: +r[14] || 0 })).filter(p => p.name && isFinite(p.lat) && isFinite(p.lon));
+  .map(r => ({ name: ascii(r[2] || r[1]), lat: +r[4], lon: +r[5], pop: +r[14] || 0, cc: /^[A-Z]{2}$/.test(r[8]) ? r[8] : '--' })).filter(p => p.name && isFinite(p.lat) && isFinite(p.lon));
 let names = '', labelRows = [];
-for (const p of labels) { labelRows.push(`{${names.length},${Math.round(p.lat * 1e4)},${Math.round(p.lon * 1e4)},${p.pop}}`); names += p.name + '\0'; }
+for (const p of labels) { labelRows.push(`{${names.length},${Math.round(p.lat * 1e4)},${Math.round(p.lon * 1e4)},${p.pop},"${p.cc}"}`); names += p.name + '\0'; }
 
 // ---- runways at airports that have an IATA code: OurAirports (public domain) --------------------------------------------------
 function csv(t) { const rows = []; let row = [], f = '', q = false; for (let i = 0; i < t.length; i++) { const c = t[i];
