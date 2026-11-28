@@ -1,0 +1,6 @@
+# downloaded source datasets (rebuild with tools/fetch-data.sh); the generated native/worlddata.c IS committed
+tools/cache/
+# build output: published as release files instead
+dist/
+*.bmp
+*.log

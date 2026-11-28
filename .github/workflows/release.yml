@@ -1,0 +1,25 @@
+# Builds FlightWall-Setup.exe from source when a version tag is pushed (git tag v1.3.0 && git push --tags),
+# and attaches it to a release with its SHA-256, so nobody has to trust a file built on someone's PC.
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v1
+        with:
+          version: 0.14.1
+      - run: ZIG="$(which zig)" ./build.sh
+      - run: |
+          cp dist/FlightWall.exe FlightWall-Setup.exe
+          sha256sum FlightWall-Setup.exe | tee FlightWall-Setup.exe.sha256
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            FlightWall-Setup.exe
+            FlightWall-Setup.exe.sha256

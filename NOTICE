@@ -1,0 +1,16 @@
+FlightWall is free software under the GNU General Public License version 3 (see LICENSE).
+
+It carries data from other projects inside the program. Their terms apply to that data:
+
+- Natural Earth (coastlines, airports, large cities): public domain. https://www.naturalearthdata.com
+- GeoNames (place names on the map, from the cities15000 file): Creative Commons Attribution 4.0.
+  You must keep this credit. https://www.geonames.org
+- OurAirports (runways): public domain. https://ourairports.com
+
+Live aircraft positions are not part of the program. It asks these free services for them while it runs:
+
+- adsb.fi (https://adsb.fi): personal, non-commercial use only; cite adsb.fi and link its home page; 1 request per second per
+  internet address. Read their terms: https://github.com/adsbfi/opendata
+- adsb.lol (https://adsb.lol): data under the Open Database License 1.0; without a key, 500 requests per day per internet address.
+
+The GPL covers this program's code. It does not give anyone the right to use those services for anything their own terms forbid.
