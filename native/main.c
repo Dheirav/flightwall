@@ -180,10 +180,10 @@ static DWORD WINAPI update_thread(LPVOID manual) {   // asks GitHub which releas
 }
 static void tray_menu(HWND owner) {
   HMENU m = CreatePopupMenu();
-  AppendMenuA(m, MF_STRING, ID_PAUSE, paused_manual ? "Resume" : "Pause"); AppendMenuA(m, MF_STRING, ID_REFRESH, "Refresh now");
+  AppendMenuA(m, MF_STRING, ID_PAUSE, paused_manual ? "Resume" : "Pause (freeze the picture, stop using the internet)"); AppendMenuA(m, MF_STRING, ID_REFRESH, "Refresh now");
   AppendMenuA(m, MF_SEPARATOR, 0, NULL); AppendMenuA(m, MF_STRING, ID_LOCATION, "Change location or look...");
   AppendMenuA(m, MF_STRING | (fw_startup_installed() ? MF_CHECKED : 0), ID_STARTUP, "Start with Windows"); AppendMenuA(m, MF_STRING, ID_UPDATE, "Check for updates..."); AppendMenuA(m, MF_STRING, ID_LOG, "Open log");
-  AppendMenuA(m, MF_SEPARATOR, 0, NULL); AppendMenuA(m, MF_STRING, ID_UNINSTALL, "Uninstall..."); AppendMenuA(m, MF_STRING, ID_QUIT, "Quit");
+  AppendMenuA(m, MF_SEPARATOR, 0, NULL); AppendMenuA(m, MF_STRING, ID_UNINSTALL, "Uninstall FlightWall..."); AppendMenuA(m, MF_STRING, ID_QUIT, "Quit (back to my normal wallpaper)");
   POINT pt; GetCursorPos(&pt); SetForegroundWindow(owner); int cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0, owner, NULL); DestroyMenu(m);
   if (cmd == ID_PAUSE) { paused_manual = !paused_manual; logmsg(paused_manual ? "paused from tray" : "resumed from tray"); }
   else if (cmd == ID_REFRESH) adsb_refresh_now();
@@ -302,6 +302,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--selftest") && i + 1 < argc) return fw_selftest(argv[++i]);
     else if (!strcmp(argv[i], "--run")) doRun = 1;
     else if (!strcmp(argv[i], "--quit")) doQuit = 1;
+    else if (!strcmp(argv[i], "--uninstall-ask")) { // what the Start menu entry runs: ask first, then remove everything
+      if (MessageBoxA(NULL, "Remove FlightWall and its settings from this PC?", "FlightWall", MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) != IDYES) return 0; return fw_uninstall() ? 0 : 1; }
     else if (!strcmp(argv[i], "--uninstall")) { int ok = fw_uninstall(); return ok ? 0 : 1; }
     else if (!strcmp(argv[i], "--install")) { // silent install with the settings already in flightwall.ini next to this program; --startup / --startmenu add the shortcuts
       int su = 0, sm = 0; for (int j = 1; j < argc; j++) { if (!strcmp(argv[j], "--startup")) su = 1; if (!strcmp(argv[j], "--startmenu")) sm = 1; }

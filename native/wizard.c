@@ -31,7 +31,10 @@ int fw_make_shortcut(const char *target, const char *args, const char *workdir, 
   CoUninitialize(); return ok;
 }
 void fw_install_dir(char *out, size_t n) { char base[MAX_PATH]; SHGetFolderPathA(NULL, CSIDL_LOCAL_APPDATA, NULL, 0, base); snprintf(out, n, "%s\\FlightWall", base); }
-static void link_path(int csidl, char *out, size_t n) { char base[MAX_PATH]; SHGetFolderPathA(NULL, csidl, NULL, 0, base); snprintf(out, n, "%s\\FlightWall.lnk", base); }
+static void link_named(int csidl, const char *name, char *out, size_t n) { char base[MAX_PATH]; SHGetFolderPathA(NULL, csidl, NULL, 0, base); snprintf(out, n, "%s\\%s.lnk", base, name); }
+static void link_path(int csidl, char *out, size_t n) { link_named(csidl, "FlightWall", out, n); }
+// The Start menu entries: found by typing "flightwall" in Start, even when the tray icon is hidden behind the arrow.
+static const char *START_LINKS[][3] = { { "FlightWall", "--run", "Live aircraft wallpaper" }, { "Stop FlightWall", "--quit", "Stop the wallpaper (your normal wallpaper comes back)" }, { "Uninstall FlightWall", "--uninstall-ask", "Remove FlightWall and its settings from this PC" } };
 int fw_is_installed(void) { char d[MAX_PATH], e[MAX_PATH]; fw_install_dir(d, sizeof d); snprintf(e, sizeof e, "%s\\FlightWall.exe", d); return GetFileAttributesA(e) != INVALID_FILE_ATTRIBUTES; }
 int fw_startup_installed(void) { char p[MAX_PATH]; link_path(CSIDL_STARTUP, p, sizeof p); return GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES; }
 int fw_startup_set(const char *exe, const char *dir, int on) { char p[MAX_PATH]; link_path(CSIDL_STARTUP, p, sizeof p); if (!on) return DeleteFileA(p) || GetLastError() == ERROR_FILE_NOT_FOUND; return fw_make_shortcut(exe, "--run", dir, "FlightWall", p); }
@@ -46,7 +49,7 @@ int fw_install(const char *srcExe, int startup, int startmenu) {
   if (_stricmp(srcExe, exe)) { // an older copy may still be shutting down, and Windows will not overwrite a program that is open: keep trying for a few seconds
     int copied = 0; for (int i = 0; i < 30 && !copied; i++) { copied = CopyFileA(srcExe, exe, FALSE); if (!copied) Sleep(300); } if (!copied) return 0; }
   { char saved[MAX_PATH]; strcpy(saved, iniPath); strcpy(iniPath, ini); int ok = cfg_save(); strcpy(iniPath, saved); if (!ok) return 0; }
-  if (startmenu) { link_path(CSIDL_PROGRAMS, link, sizeof link); fw_make_shortcut(exe, "--run", dir, "Live aircraft wallpaper", link); }
+  if (startmenu) for (int i = 0; i < 3; i++) { link_named(CSIDL_PROGRAMS, START_LINKS[i][0], link, sizeof link); fw_make_shortcut(exe, START_LINKS[i][1], dir, START_LINKS[i][2], link); }
   fw_startup_set(exe, dir, startup);
   { HKEY k; if (RegCreateKeyExA(HKEY_CURRENT_USER, UNINST_KEY, 0, NULL, 0, KEY_SET_VALUE, NULL, &k, NULL) == ERROR_SUCCESS) {
       char icon[MAX_PATH + 4], un[MAX_PATH + 16]; snprintf(icon, sizeof icon, "%s,0", exe); snprintf(un, sizeof un, "\"%s\" --uninstall", exe);
@@ -56,7 +59,7 @@ int fw_install(const char *srcExe, int startup, int startmenu) {
 }
 int fw_uninstall(void) {
   char dir[MAX_PATH], link[MAX_PATH], cur[MAX_PATH]; fw_install_dir(dir, sizeof dir); stop_running();
-  link_path(CSIDL_PROGRAMS, link, sizeof link); DeleteFileA(link); link_path(CSIDL_STARTUP, link, sizeof link); DeleteFileA(link);
+  for (int i = 0; i < 3; i++) { link_named(CSIDL_PROGRAMS, START_LINKS[i][0], link, sizeof link); DeleteFileA(link); } link_path(CSIDL_STARTUP, link, sizeof link); DeleteFileA(link);
   RegDeleteKeyA(HKEY_CURRENT_USER, UNINST_KEY); GetModuleFileNameA(NULL, cur, MAX_PATH);
   char cmd[MAX_PATH * 2];   // the folder cannot be deleted while this program is still running from it, so a hidden command does it a few seconds later
   snprintf(cmd, sizeof cmd, "/c timeout /t 3 /nobreak >nul & rmdir /s /q \"%s\"", dir); ShellExecuteA(NULL, "open", "cmd.exe", cmd, NULL, SW_HIDE); return 1;

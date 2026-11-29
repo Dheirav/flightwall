@@ -27,8 +27,23 @@ check for new versions. The last page of the setup shows a preview with made-up 
 2. Double-click it. Windows may say "Windows protected your PC" because the file is not signed yet: choose **More info**, then **Run anyway**.
 3. Type your city, pick how far to look, click **Install**.
 
-To change the city later, right-click the small icon near the clock. To remove it, use that same menu or Settings > Apps.
+To change the city later, right-click the small icon near the clock. To stop or remove it, see "Stopping it, or removing it" below.
 Nothing is installed system-wide and no administrator rights are needed.
+
+## Stopping it, or removing it
+
+Pick the one you can find first. None of them needs administrator rights.
+
+| I want to... | How |
+|---|---|
+| Stop it for now (my normal wallpaper comes back) | Right-click the small FlightWall icon near the clock (it may be behind the **^** arrow), then **Quit**. Or press the Windows key, type `flightwall`, and open **Stop FlightWall**. |
+| Freeze it without quitting | Same icon, **Pause**. It stops drawing and stops using the internet. **Resume** brings it back. |
+| Stop it starting with Windows | Same icon, untick **Start with Windows**. (It is off unless you ticked it during setup.) |
+| Remove it completely | Same icon, **Uninstall FlightWall...**, or Windows key then `flightwall` then **Uninstall FlightWall**, or Settings > Apps > FlightWall. |
+| Remove it when nothing else works | Task Manager, end `FlightWall.exe`, then delete the folder `%LocalAppData%\FlightWall` and the shortcuts named FlightWall in the Start menu and Startup folders. |
+
+Uninstalling removes the program and your settings, the Start menu and Startup shortcuts, and its entry in Settings > Apps.
+It installs no service, no driver, no scheduled task and nothing outside your own Windows user account, so nothing else is left behind. (I checked this by installing and uninstalling it on a real PC and looking for leftovers.)
 
 If Windows Defender quarantines it, that is a false alarm that happens to new unsigned programs, but do not take my word for it:
 the whole source is in this repository and you can build it yourself (below). Check the SHA-256 on the release page against your download.
