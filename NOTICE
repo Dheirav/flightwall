@@ -13,4 +13,12 @@ Live aircraft positions are not part of the program. It asks these free services
   internet address. Read their terms: https://github.com/adsbfi/opendata
 - adsb.lol (https://adsb.lol): data under the Open Database License 1.0; without a key, 500 requests per day per internet address.
 
+- adsbdb.com (https://www.adsbdb.com), only if "Show where planes come from and are going" is turned on, which is off by default.
+  For each airline callsign on screen it is asked once for that flight's origin and destination. Answers are kept in memory only: they are
+  never saved to disk and never bundled in the program. adsbdb's code is MIT licensed. Its flight route data carries this notice from its
+  authors: "The flight route data is the work of David Taylor, Edinburgh and Jim Mason, Glasgow, and may not be copied, published, or
+  incorporated into other databases without the explicit permission of David J Taylor, Edinburgh." adsbdb states no rate limit or terms of
+  use that I could find; FlightWall asks at most once a second and at most 300 times a day, and permission for use in a distributed app
+  has been asked for, not yet given (see the project's issues).
+
 The GPL covers this program's code. It does not give anyone the right to use those services for anything their own terms forbid.

@@ -32,6 +32,10 @@ It happened once (a Trojan-category quarantine on a friend's PC), while a Defend
 - **What leaves their PC:** only a point on the map and a distance (the city they picked), sent to adsb.fi, or to adsb.lol if
   adsb.fi is down, to ask "which planes are near here". Their internet address is visible to those services, as with any
   website. No name, no PC details, no account.
+- **Routes are optional and off by default.** If someone ticks "Show where planes come from and are going", the airline callsign of each plane
+  on screen (for example IGO1344) is also sent to adsbdb.com, which answers with the flight's origin and destination. That tells adsbdb roughly
+  which region they are watching, and their internet address. Nothing is saved: answers live in memory only. adsbdb's route data comes with a
+  no-copying notice from its authors, and adsbdb states no usage terms, so this is a grey area until its maintainer answers.
 - **The data terms (read from the services' own pages on 28 Nov 2026):**
   - adsb.fi: personal, non-commercial use only; you must cite adsb.fi and link https://adsb.fi (the wizard and header do);
     limit 1 request per second per internet address (this program makes about one every 10 seconds); no selling or licensing the data.
@@ -56,6 +60,8 @@ It happened once (a Trojan-category quarantine on a friend's PC), while a Defend
 - Optional notifications when a callsign start or aircraft type you list appears (for example IGO, B744).
 - Optional check for new versions (asks GitHub; off unless you tick it, also in the tray menu).
 - The city search covers every place of 15,000 people or more.
+- A flight list on the right of wide screens (turn it off in the settings), and hovering a plane or a list row shows its full details. Hover only works while the mouse is over the bare desktop.
+- Optional routes (where each plane came from and is going), off by default.
 
 ## What it shows
 A map of their region in text, with the planes as arrows coloured by altitude, a radar sweep that makes planes glow as it

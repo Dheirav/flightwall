@@ -18,6 +18,7 @@
 #include "install.h"
 #include "names.h"
 #include "update.h"
+#include "route.h"
 
 static FILE *logfile; static char logPath[MAX_PATH], exePath[MAX_PATH], exeDir[MAX_PATH];
 static char logPathCopy[MAX_PATH];
@@ -35,6 +36,8 @@ static void create_dib(int W, int H) {
   if (!nb || !bits) { logmsg("CreateDIBSection %dx%d failed, error %lu", W, H, GetLastError()); if (nb) DeleteObject(nb); return; }
   SelectObject(memdc, nb); if (dib) DeleteObject(dib); dib = nb; pixels = (uint32_t *)bits; scrW = W; scrH = H; render_invalidate();
 }
+static int cursor_on_desktop(POINT pt);
+static int testCursor;   // --cursor x,y in a headless picture: pretend the mouse is there
 static double animOffset;   // test hook: shifts the animation clock
 static double drawMs; static int drawFrames;   // for the once-a-minute log line
 static void redraw(void) {
@@ -42,7 +45,10 @@ static void redraw(void) {
   { static int lastOk = -1, lastCount = -1; static char lastErr[160]; // say in the log when the data starts or stops flowing
     if (st.ok != lastOk || (st.ok && st.count != lastCount && st.seq % 5 == 1) || strcmp(lastErr, st.error)) { if (st.ok) logmsg("data: %d aircraft via %s", st.count, st.source); else logmsg("data: %s", st.error[0] ? st.error : "none yet");
       lastOk = st.ok; lastCount = st.count; strcpy(lastErr, st.error); } }
+  if (!testCursor) { // where is the mouse? Only counts when it is over the bare desktop, not over a window, and the wallpaper never gets mouse events itself (it lets clicks through)
+    int hx = -1, hy = -1; POINT pt; if (GetCursorPos(&pt)) { int rx = pt.x - g_monX, ry = pt.y - g_monY; if (rx >= 0 && ry >= 0 && rx < scrW && ry < scrH && cursor_on_desktop(pt)) { hx = rx; hy = ry; } } render_set_cursor(hx, hy); }
   render_frame(memdc, fw_now() + animOffset, ac, n, &st); GdiFlush();
+  { static int lastHov = -1, logged; int hv = render_hover_aircraft(); if (hv != lastHov) { lastHov = hv; if (hv >= 0 && hv < n && logged < 40) { logged++; logmsg("hover: %s", ac[hv].flight[0] ? ac[hv].flight : ac[hv].hex); } } }   // proof in the log that the mouse is being followed (first 40 only)
   const RECT *rc; int nr = render_dirty(&rc); HDC dc = hwnd ? GetDC(hwnd) : NULL;
   for (int k = 0; k < nr; k++) {
     int l = rc[k].left < 0 ? 0 : rc[k].left, t = rc[k].top < 0 ? 0 : rc[k].top, r = rc[k].right > scrW ? scrW : rc[k].right, b = rc[k].bottom > scrH ? scrH : rc[k].bottom; if (r <= l || b <= t) continue;
@@ -52,7 +58,8 @@ static void redraw(void) {
   }
   if (dc) ReleaseDC(hwnd, dc);
 }
-static void apply_layout(void) { render_setup(memdc, scrW, scrH); adsb_start(cfg.lat, cfg.lon, render_query_nm(), cfg.refreshS); logmsg("layout: %dx%d, centre %.4f,%.4f, radius %d km, requesting %d nm", scrW, scrH, cfg.lat, cfg.lon, cfg.radiusKm, render_query_nm()); }
+static void sync_routes(void) { if (cfg.routes) route_start(); else route_stop(); }
+static void apply_layout(void) { sync_routes(); render_setup(memdc, scrW, scrH); adsb_start(cfg.lat, cfg.lon, render_query_nm(), cfg.refreshS); logmsg("layout: %dx%d, centre %.4f,%.4f, radius %d km, requesting %d nm", scrW, scrH, cfg.lat, cfg.lon, cfg.radiusKm, render_query_nm()); }
 
 /* ---- the desktop window: attachment strategies from ConwayClock ------------------------------------------------ */
 static HWND workerw_result;
@@ -200,19 +207,27 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
   return DefWindowProcA(h, m, w, l);
 }
 static HRGN occl_region; static RECT occl_screen; static char coverWhy[200];   // which window finished hiding the desktop, so the log can say why we paused
-static BOOL CALLBACK occl_cb(HWND h, LPARAM lp) {
-  (void)lp; if (h == hwnd || !IsWindowVisible(h) || IsIconic(h)) return TRUE; char cls[64]; GetClassNameA(h, cls, sizeof cls);
-  if (!strcmp(cls, "Progman")) return FALSE; if (!strcmp(cls, "WorkerW")) return TRUE;
+// Does this window really hide the desktop beneath it? (Not minimised or hidden, not ours, not an overlay host, not see-through.) On success r is its rectangle.
+static int hides_desktop(HWND h, RECT *r) {
+  if (h == hwnd || !IsWindowVisible(h) || IsIconic(h)) return 0; char cls[64]; GetClassNameA(h, cls, sizeof cls);
+  if (!strcmp(cls, "WorkerW")) return 0;
   // Overlay hosts that cover the whole screen but draw almost nothing (NVIDIA GeForce Overlay is always there when its software is installed).
-  if (!strcmp(cls, "CEF-OSC-WIDGET") || !strcmp(cls, "NarratorHelperWindow")) return TRUE;
-  int cloaked = 0; DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof cloaked); if (cloaked) return TRUE;
-  LONG ex = GetWindowLongA(h, GWL_EXSTYLE); if (ex & WS_EX_TRANSPARENT) return TRUE;
-  if (ex & WS_EX_LAYERED) { BYTE a; DWORD f; if (!GetLayeredWindowAttributes(h, NULL, &a, &f) || ((f & LWA_ALPHA) && a < 250) || (f & LWA_COLORKEY)) return TRUE; }
-  RECT r; if (FAILED(DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof r))) GetWindowRect(h, &r); if (r.right - r.left < 8 || r.bottom - r.top < 8) return TRUE;
+  if (!strcmp(cls, "CEF-OSC-WIDGET") || !strcmp(cls, "NarratorHelperWindow")) return 0;
+  int cloaked = 0; DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof cloaked); if (cloaked) return 0;
+  LONG ex = GetWindowLongA(h, GWL_EXSTYLE); if (ex & WS_EX_TRANSPARENT) return 0;
+  if (ex & WS_EX_LAYERED) { BYTE al; DWORD f; if (!GetLayeredWindowAttributes(h, NULL, &al, &f) || ((f & LWA_ALPHA) && al < 250) || (f & LWA_COLORKEY)) return 0; }
+  if (FAILED(DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, r, sizeof *r))) GetWindowRect(h, r); return r->right - r->left >= 8 && r->bottom - r->top >= 8;
+}
+static BOOL CALLBACK occl_cb(HWND h, LPARAM lp) {
+  (void)lp; char cls[64]; GetClassNameA(h, cls, sizeof cls); if (!strcmp(cls, "Progman")) return FALSE;   // everything below the desktop window is beneath the wallpaper
+  RECT r; if (!hides_desktop(h, &r)) return TRUE; if (!strcmp(cls, "FlightWallWallpaper")) return TRUE;
   HRGN wr = CreateRectRgnIndirect(&r); CombineRgn(occl_region, occl_region, wr, RGN_DIFF); DeleteObject(wr); RECT box; int left = GetRgnBox(occl_region, &box) != NULLREGION;
   if (!left) { char t[60] = ""; GetWindowTextA(h, t, sizeof t); snprintf(coverWhy, sizeof coverWhy, "%s \"%s\" %ldx%ld at %ld,%ld", cls, t, r.right - r.left, r.bottom - r.top, r.left, r.top); }
   return left;
 }
+static POINT hoverPt; static int hoverHit;
+static BOOL CALLBACK point_cb(HWND h, LPARAM lp) { (void)lp; char cls[64]; GetClassNameA(h, cls, sizeof cls); if (!strcmp(cls, "Progman")) return FALSE; RECT r; if (hides_desktop(h, &r) && PtInRect(&r, hoverPt)) { hoverHit = 1; return FALSE; } return TRUE; }
+static int cursor_on_desktop(POINT pt) { hoverPt = pt; hoverHit = 0; EnumWindows(point_cb, 0); return !hoverHit; }   // true when no window is in the way of the cursor, so the wallpaper is what it is pointing at
 static int desktop_covered(void) {   // is every pixel of our monitor hidden behind other windows? then there is no point drawing
   occl_screen.left = g_monX; occl_screen.top = g_monY; occl_screen.right = g_monX + scrW; occl_screen.bottom = g_monY + scrH;
   coverWhy[0] = 0; occl_region = CreateRectRgnIndirect(&occl_screen); EnumWindows(occl_cb, 0); RECT box; int empty = GetRgnBox(occl_region, &box) == NULLREGION; DeleteObject(occl_region);
@@ -254,7 +269,7 @@ static int write_bmp(const char *path) {
 
 int main(int argc, char **argv) {
   int benchN = 0;
-  const char *frameOut = NULL, *fixture = NULL, *fetchOut = NULL; int W = 1920, H = 1080, wizardMode = -1, wizardPage = 0, autoClose = 0, doRun = 0, doQuit = 0;
+  const char *frameOut = NULL, *fixture = NULL, *fetchOut = NULL; int routesForced = 0, W = 1920, H = 1080, wizardMode = -1, wizardPage = 0, autoClose = 0, doRun = 0, doQuit = 0;
   GetModuleFileNameA(NULL, exePath, MAX_PATH); strcpy(exeDir, exePath); { char *s = strrchr(exeDir, '\\'); if (s) s[1] = 0; }
   snprintf(iniPath, sizeof iniPath, "%sflightwall.ini", exeDir); snprintf(logPath, sizeof logPath, "%sflightwall.log", exeDir);
   { WIN32_FILE_ATTRIBUTE_DATA a; if (GetFileAttributesExA(logPath, GetFileExInfoStandard, &a) && a.nFileSizeLow > 256 * 1024) DeleteFileA(logPath); }
@@ -277,6 +292,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--page") && i + 1 < argc) wizardPage = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--autoclose") && i + 1 < argc) autoClose = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--updatecheck") && i + 1 < argc) { char tag[40] = "", url[200] = ""; int ok = update_latest(tag, sizeof tag, url, sizeof url); FILE *f = fopen(argv[++i], "w"); if (f) { fprintf(f, "ok=%d tag=%s newer_than_%s=%d url=%s\n", ok, tag, FW_VERSION, ok && version_newer(tag, FW_VERSION), url); fclose(f); } return ok ? 0 : 1; }
+    else if (!strcmp(argv[i], "--routes")) routesForced = 1;
+    else if (!strcmp(argv[i], "--cursor") && i + 1 < argc) { int cx = -1, cy = -1; sscanf(argv[++i], "%d,%d", &cx, &cy); render_set_cursor(cx, cy); testCursor = 1; }
     else if (!strcmp(argv[i], "--offscreen")) fw_wizard_offscreen = 1;
     else if (!strcmp(argv[i], "--selftest") && i + 1 < argc) return fw_selftest(argv[++i]);
     else if (!strcmp(argv[i], "--run")) doRun = 1;
@@ -295,12 +312,14 @@ int main(int argc, char **argv) {
       for (int i = 0; i < st.count && i < 5; i++) fprintf(f, "%s %s %s alt=%.0f gs=%.0f trk=%.0f lat=%.3f lon=%.3f\n", ac[i].hex, ac[i].flight, ac[i].type, ac[i].alt, ac[i].gs, ac[i].track, ac[i].lat, ac[i].lon); fclose(f); }
     adsb_stop(); return st.ok ? 0 : 1; }
 
+  if (routesForced) cfg.routes = 1;
   if (frameOut) { // headless: render one frame into a picture
     HDC sdc = GetDC(NULL); memdc = CreateCompatibleDC(sdc); ReleaseDC(NULL, sdc); create_dib(W, H); render_setup(memdc, W, H);
     static Aircraft ac[MAX_AC]; AdsbStatus st; memset(&st, 0, sizeof st); int n = 0;
     if (fixture) { n = adsb_load_fixture(fixture, ac, MAX_AC); st.ok = n >= 0; st.count = n < 0 ? 0 : n; strcpy(st.source, "fixture"); st.seq = 1; if (n < 0) { n = 0; strcpy(st.error, "fixture unreadable"); } }
     else { adsb_start(cfg.lat, cfg.lon, render_query_nm(), 8); for (int i = 0; i < 160; i++) { Sleep(100); adsb_snapshot(ac, MAX_AC, &st); if (st.ok) break; } n = adsb_snapshot(ac, MAX_AC, &st); adsb_stop(); }
-    render_frame(memdc, fw_now(), ac, n, &st);   // first sight of every plane, so the second picture shows them settled
+    if (cfg.routes) route_start();
+    render_frame(memdc, fw_now(), ac, n, &st); if (cfg.routes) { Sleep(4000 + 1300 * (n > 6 ? 6 : n)); }   // first sight of every plane (with routes on, wait for the lookups too), so the second picture shows them settled
     if (benchN) { // time what an animated wallpaper really does each frame: build the picture, draw what changed, make it opaque, count the pixels touched
       double t0 = fw_now(), base = fw_now() + 5.0; long px = 0, rects = 0;
       for (int i = 0; i < benchN; i++) { render_frame(memdc, base + i * 0.125, ac, n, &st); GdiFlush(); const RECT *rc; int nr = render_dirty(&rc); rects += nr;
@@ -344,10 +363,10 @@ int main(int argc, char **argv) {
     if (now - lastIni > 2000) { lastIni = now;
       if (cfg_changed()) { FwConfig old = cfg; int keep = cfg.attach; cfg_load(); logmsg("settings changed"); autoAttach = cfg.attach == 7; cfg.attach = autoAttach ? keep : cfg.attach;
         if (old.lat != cfg.lat || old.lon != cfg.lon || old.radiusKm != cfg.radiusKm || old.fontPx != cfg.fontPx || strcmp(old.theme, cfg.theme)) apply_layout();
-        battNow = cfg.batterySaver && on_battery(); baseMs = base_ms(); frameMs = baseMs; render_invalidate(); redraw(); }
+        sync_routes(); battNow = cfg.batterySaver && on_battery(); baseMs = base_ms(); frameMs = baseMs; render_invalidate(); redraw(); }
       if (autoAttach && icons_hidden() != lastHidden) { lastHidden = !lastHidden; cfg.attach = lastHidden ? 5 : 7; logmsg("desktop icons are now %s: re-attaching with strategy %d", lastHidden ? "hidden" : "shown", cfg.attach);
         recreate_window(); attachVerified = 0; attachTry = 0; visibleSince = 0; } }
-    if (wakeCheck || now - lastOccl > (paused ? 200 : 500)) { wakeCheck = 0; lastOccl = now; int p = paused_lock || paused_display || paused_manual || desktop_covered(); if (p != paused) { paused = p; adsb_set_paused(paused && !(cfg.watch[0] && !paused_lock && !paused_display && !paused_manual)); if (paused) logmsg("paused (%s)", paused_lock ? "session locked" : paused_display ? "display off" : paused_manual ? "paused from the tray menu" : coverWhy[0] ? coverWhy : "full-screen app"); else { DWORD lag = wakeAt ? GetTickCount() - wakeAt : 0; logmsg("resumed (%lu ms after Windows reported the change)", (unsigned long)lag); wakeAt = 0; render_invalidate(); } } }
+    if (wakeCheck || now - lastOccl > (paused ? 200 : 500)) { wakeCheck = 0; lastOccl = now; int p = paused_lock || paused_display || paused_manual || desktop_covered(); if (p != paused) { paused = p; route_set_paused(paused); adsb_set_paused(paused && !(cfg.watch[0] && !paused_lock && !paused_display && !paused_manual)); if (paused) logmsg("paused (%s)", paused_lock ? "session locked" : paused_display ? "display off" : paused_manual ? "paused from the tray menu" : coverWhy[0] ? coverWhy : "full-screen app"); else { DWORD lag = wakeAt ? GetTickCount() - wakeAt : 0; logmsg("resumed (%lu ms after Windows reported the change)", (unsigned long)lag); wakeAt = 0; render_invalidate(); } } }
     if (now - lastBatt > 5000) { lastBatt = now; int nb = cfg.batterySaver && on_battery(); if (nb != battNow) { battNow = nb; baseMs = base_ms(); frameMs = baseMs; logmsg(nb ? "on battery: drawing at most 4 frames a second" : "on mains power: back to %d frames a second", cfg.fps); } }
     if (cfg.watch[0] && now - lastWatch > 3000) { lastWatch = now; check_watch(); }
     if (displayChanged) { displayChanged = 0; int mx, my, w, h; pick_monitor(&mx, &my, &w, &h);
@@ -366,5 +385,5 @@ int main(int argc, char **argv) {
         if (next < 0) { attachVerified = 1; attachTry = 0; logmsg("no strategy verified; back to the default, will re-check in 5 minutes"); recheckAt = now + 300000; cfg.attach = lastHidden ? 5 : 7; recreate_window(); }
         else { logmsg("not visible with strategy %d; trying %d", cfg.attach, next); cfg.attach = next; recreate_window(); visibleSince = now; } } }
   }
-  adsb_stop(); tray_remove(); render_free(); logmsg("quit"); if (mutex) CloseHandle(mutex); return 0;
+  adsb_stop(); route_stop(); tray_remove(); render_free(); logmsg("quit"); if (mutex) CloseHandle(mutex); return 0;
 }

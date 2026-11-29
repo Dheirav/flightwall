@@ -8,6 +8,8 @@ typedef struct {
   char theme[16];                                       // dark | amber | green | mono | cb (colour-blind safe)
   int labCallsign, labType, labAlt, labSpeed;           // what is written beside each plane
   int airports, cities, trails;
+  int board;                                            // the flight list down the right-hand side (wide screens only)
+  int routes;                                           // look up where each plane is coming from and going to (sends callsigns to adsbdb.com; off unless chosen)
   int names;                                            // write the airline and aircraft name for the nearest plane
   int batterySaver;                                     // draw fewer frames while the laptop runs on battery
   int updateCheck;                                      // ask GitHub once at start whether a newer version exists (off unless chosen)

@@ -63,7 +63,7 @@ int fw_uninstall(void) {
 }
 
 /* ---- the wizard window --------------------------------------------------------------------------------------------- */
-enum { ID_BACK = 100, ID_NEXT, ID_UNINST, ID_SEARCH, ID_LIST, ID_LAT, ID_LON, ID_RADIUS, ID_THEME, ID_FONT, ID_CALL, ID_TYPE, ID_ALT, ID_SPEED, ID_AIRP, ID_CITY, ID_TRAIL, ID_STARTUP, ID_MENU, ID_SUMMARY, ID_MONITOR, ID_MONLBL, ID_NAMES, ID_BATT, ID_UPD, ID_WATCH, ID_PREVIEW, ID_INSTALLINFO };
+enum { ID_BACK = 100, ID_NEXT, ID_UNINST, ID_SEARCH, ID_LIST, ID_LAT, ID_LON, ID_RADIUS, ID_THEME, ID_FONT, ID_CALL, ID_TYPE, ID_ALT, ID_SPEED, ID_AIRP, ID_CITY, ID_TRAIL, ID_STARTUP, ID_MENU, ID_SUMMARY, ID_MONITOR, ID_MONLBL, ID_NAMES, ID_BATT, ID_UPD, ID_WATCH, ID_PREVIEW, ID_INSTALLINFO, ID_ROUTES, ID_BOARD };
 #define NPAGES 5
 static HWND win, hBack, hNext, hUninst, pageCtl[NPAGES][24]; static int pageN[NPAGES];
 static HFONT fNormal, fTitle, fBig; static int dpi = 96, page, wmode, selPlace = -1, programmatic, matches[400], nmatch, *byPop, nmon;
@@ -117,7 +117,7 @@ static void read_look(void) {
   static const char *names[] = { "dark", "amber", "green", "mono", "cb" }; int t = (int)SendMessageA(ctl(ID_THEME), CB_GETCURSEL, 0, 0); strcpy(cfg.theme, names[t < 0 ? 0 : t]);
   int f = (int)SendMessageA(ctl(ID_FONT), CB_GETCURSEL, 0, 0); cfg.fontPx = fonts[f < 0 ? 0 : f];
   cfg.labCallsign = checked(ID_CALL); cfg.labType = checked(ID_TYPE); cfg.labAlt = checked(ID_ALT); cfg.labSpeed = checked(ID_SPEED); cfg.airports = checked(ID_AIRP); cfg.cities = checked(ID_CITY); cfg.trails = checked(ID_TRAIL);
-  cfg.names = checked(ID_NAMES); cfg.batterySaver = checked(ID_BATT); cfg.updateCheck = checked(ID_UPD);
+  cfg.board = checked(ID_BOARD); cfg.routes = checked(ID_ROUTES); cfg.names = checked(ID_NAMES); cfg.batterySaver = checked(ID_BATT); cfg.updateCheck = checked(ID_UPD);
   { char wt[160]; GetWindowTextA(ctl(ID_WATCH), wt, sizeof wt); char *s = wt; while (*s == ' ') s++; snprintf(cfg.watch, sizeof cfg.watch, "%s", s); }
 }
 static int firstPage(void) { return wmode == 1 ? 1 : 0; }
@@ -200,12 +200,12 @@ int wizard_run(int mode, const char *exePath, int startPage, int autoCloseSec) {
   mk(0, "STATIC", "FlightWall", SS_LEFT, X, 26, Wd, 44, 0, fBig);
   mk(0, "STATIC", "See the planes flying over your city, drawn in text, as your desktop wallpaper.", SS_LEFT, X, 78, Wd, 40, 0, fTitle);
   mk(0, "STATIC", "-  The planes come live from free community receivers (adsb.fi, with adsb.lol as backup).", SS_LEFT, X, 136, Wd, 22, 0, 0);
-  mk(0, "STATIC", "-  Only the map area you pick is sent: a point and a distance. Nothing about you or this PC.", SS_LEFT, X, 164, Wd, 22, 0, 0);
-  mk(0, "STATIC", "-  It sits behind your desktop icons and pauses when a window covers it.", SS_LEFT, X, 192, Wd, 22, 0, 0);
-  mk(0, "STATIC", "-  Installs for your account only. No administrator needed, nothing system-wide.", SS_LEFT, X, 220, Wd, 22, 0, 0);
-  mk(0, "STATIC", "-  Only one animated wallpaper can be on screen. If you use Lively, Wallpaper Engine or similar, switch it off first.", SS_LEFT, X, 248, Wd, 40, 0, 0);
-  mk(0, "STATIC", fw_is_installed() ? "FlightWall is already installed on this PC. Press Next to change it, or Uninstall to remove it." : "It takes about a minute: pick your city, pick a look, install.", SS_LEFT, X, 292, Wd, 40, 0, fTitle);
-  mk(0, "STATIC", "For decoration only, not for navigation: positions can be late or missing.\nPlane data: adsb.fi (https://adsb.fi, personal non-commercial use) and adsb.lol (ODbL). Coastlines: Natural Earth. Runways: OurAirports. Place names: GeoNames (CC BY 4.0).", SS_LEFT, X, 346, Wd, 62, 0, 0);
+  mk(0, "STATIC", "-  Only the map area you pick is sent: a point and a distance. Nothing about you or this PC. (If you turn on route lookups, the callsigns of planes on screen also go to adsbdb.com.)", SS_LEFT, X, 164, Wd, 40, 0, 0);
+  mk(0, "STATIC", "-  It sits behind your desktop icons and pauses when a window covers it.", SS_LEFT, X, 208, Wd, 22, 0, 0);
+  mk(0, "STATIC", "-  Installs for your account only. No administrator needed, nothing system-wide.", SS_LEFT, X, 236, Wd, 22, 0, 0);
+  mk(0, "STATIC", "-  Only one animated wallpaper can be on screen. If you use Lively, Wallpaper Engine or similar, switch it off first.", SS_LEFT, X, 264, Wd, 40, 0, 0);
+  mk(0, "STATIC", fw_is_installed() ? "FlightWall is already installed on this PC. Press Next to change it, or Uninstall to remove it." : "It takes about a minute: pick your city, pick a look, install.", SS_LEFT, X, 312, Wd, 40, 0, fTitle);
+  mk(0, "STATIC", "For decoration only, not for navigation: positions can be late or missing.\nPlanes: adsb.fi (https://adsb.fi, personal non-commercial use), adsb.lol (ODbL). Routes (optional): adsbdb.com. Maps: Natural Earth, OurAirports, GeoNames (CC BY 4.0).", SS_LEFT, X, 364, Wd, 62, 0, 0);
   // page 1: where
   mk(1, "STATIC", "Where are you?", SS_LEFT, X, 20, Wd, 24, 0, fTitle);
   mk(1, "STATIC", "Type the name of your city:", SS_LEFT, X, 52, Wd, 20, 0, 0);
@@ -235,11 +235,13 @@ int wizard_run(int mode, const char *exePath, int startPage, int autoCloseSec) {
   mk(2, "BUTTON", "Names of nearby cities", BS_AUTOCHECKBOX | WS_TABSTOP, X + 270, 220, 250, 22, ID_CITY, 0);
   mk(2, "BUTTON", "Short trails behind each plane", BS_AUTOCHECKBOX | WS_TABSTOP, X, 244, 250, 22, ID_TRAIL, 0);
   mk(2, "BUTTON", "Airline and aircraft name (nearest plane)", BS_AUTOCHECKBOX | WS_TABSTOP, X + 270, 244, 254, 22, ID_NAMES, 0);
-  mk(2, "STATIC", "Other:", SS_LEFT, X, 284, Wd, 20, 0, 0);
-  mk(2, "BUTTON", "Use less power on battery (fewer frames)", BS_AUTOCHECKBOX | WS_TABSTOP, X, 306, 250, 22, ID_BATT, 0);
-  mk(2, "BUTTON", "Tell me about new versions (asks GitHub)", BS_AUTOCHECKBOX | WS_TABSTOP, X + 270, 306, 254, 22, ID_UPD, 0);
-  mk(2, "STATIC", "Notify me when these appear: callsign starts or aircraft types, separated by commas (for example IGO, B744)", SS_LEFT, X, 344, Wd, 36, 0, 0);
-  mk(2, "EDIT", "", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, X, 384, Wd, 26, ID_WATCH, 0);
+  mk(2, "BUTTON", "From and to routes (asks adsbdb.com)", BS_AUTOCHECKBOX | WS_TABSTOP, X, 270, 258, 22, ID_ROUTES, 0);
+  mk(2, "BUTTON", "Flight list on the right side", BS_AUTOCHECKBOX | WS_TABSTOP, X + 270, 270, 254, 22, ID_BOARD, 0);
+  mk(2, "STATIC", "Other:", SS_LEFT, X, 298, Wd, 20, 0, 0);
+  mk(2, "BUTTON", "Use less power on battery (fewer frames)", BS_AUTOCHECKBOX | WS_TABSTOP, X, 320, 250, 22, ID_BATT, 0);
+  mk(2, "BUTTON", "Tell me about new versions (asks GitHub)", BS_AUTOCHECKBOX | WS_TABSTOP, X + 270, 320, 254, 22, ID_UPD, 0);
+  mk(2, "STATIC", "Notify me when these appear: callsign starts or aircraft types, separated by commas (for example IGO, B744)", SS_LEFT, X, 354, Wd, 36, 0, 0);
+  mk(2, "EDIT", "", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, X, 392, Wd, 26, ID_WATCH, 0);
   // page 3: install (or, when only changing settings, just the preview)
   mk(3, "STATIC", "Ready to install", SS_LEFT, X, 14, Wd, 24, 0x4001, fTitle);
   mk(3, "STATIC", "", SS_BITMAP, X, 44, Wd, 190, ID_PREVIEW, 0);
@@ -265,7 +267,7 @@ int wizard_run(int mode, const char *exePath, int startPage, int autoCloseSec) {
     int ti = 0; const char *tn[] = { "dark", "amber", "green", "mono", "cb" }; for (int i = 0; i < 5; i++) if (!_stricmp(cfg.theme, tn[i])) ti = i; select_combo(ID_THEME, ti);
     int fi = 0; for (int i = 0; i < 4; i++) if (fonts[i] == cfg.fontPx) fi = i; select_combo(ID_FONT, fi); }
   setcheck(ID_CALL, cfg.labCallsign); setcheck(ID_TYPE, cfg.labType); setcheck(ID_ALT, cfg.labAlt); setcheck(ID_SPEED, cfg.labSpeed); setcheck(ID_AIRP, cfg.airports); setcheck(ID_CITY, cfg.cities); setcheck(ID_TRAIL, cfg.trails);
-  setcheck(ID_NAMES, cfg.names); setcheck(ID_BATT, cfg.batterySaver); setcheck(ID_UPD, cfg.updateCheck); SetWindowTextA(ctl(ID_WATCH), cfg.watch);
+  setcheck(ID_BOARD, cfg.board); setcheck(ID_ROUTES, cfg.routes); setcheck(ID_NAMES, cfg.names); setcheck(ID_BATT, cfg.batterySaver); setcheck(ID_UPD, cfg.updateCheck); SetWindowTextA(ctl(ID_WATCH), cfg.watch);
   { RECT mons[8]; nmon = fw_list_monitors(mons, 8); for (int i = 0; i < nmon; i++) { char b[80]; snprintf(b, sizeof b, "Screen %d%s (%dx%d)", i + 1, i == 0 ? ", main" : "", (int)(mons[i].right - mons[i].left), (int)(mons[i].bottom - mons[i].top)); SendMessageA(ctl(ID_MONITOR), CB_ADDSTRING, 0, (LPARAM)b); } select_combo(ID_MONITOR, cfg.monitor < nmon ? cfg.monitor : 0); }
   setcheck(ID_STARTUP, 0); setcheck(ID_MENU, 1);   // starting with Windows is opt-in: it is the thing security software likes least
   if (cfg.configured) { char b[40]; programmatic = 1; snprintf(b, sizeof b, "%.4f", cfg.lat); SetWindowTextA(ctl(ID_LAT), b); snprintf(b, sizeof b, "%.4f", cfg.lon); SetWindowTextA(ctl(ID_LON), b); programmatic = 0; }

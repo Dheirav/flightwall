@@ -8,7 +8,12 @@ The animation above is the real renderer fed with live data, one frame every fif
 
 Planes are arrows coloured by height, with their callsign, type, altitude and speed. A radar sweep makes each plane glow as it
 passes, dots run ahead of every plane to show where it is going, and the nearest one is picked out and written out in full
-("IndiGo A321neo"). The airport nearest the centre is drawn with its runways, and low planes close to it are tagged ARR or DEP.
+("IndiGo A321neo", and with routes on, "Singapore to Chennai" under it; other planes get a short "MAA>KUL"). The airport nearest the centre is drawn with its runways, and low planes close to it are tagged ARR or DEP.
+A flight list runs down the right-hand side on wide screens (nearest first: callsign, airline, aircraft, height, speed, distance, and the route
+when routes are on). Point the mouse at a plane on the map, or at a row of the list, and that plane gets its full card: airline and aircraft
+written out, cities if routes are on, and its row lights up. The mouse only counts while it is over the bare desktop, because the wallpaper
+sits behind your windows and lets clicks pass through, so it cannot receive mouse events itself and reads the pointer position instead.
+Nothing important depends on it: touch and keyboard users get everything except the hover card.
 It sits behind your desktop icons and stops drawing when a window covers it.
 
 Things you can change in the settings window (right-click the tray icon, then "Change location or look"): the colour theme, including a
@@ -37,7 +42,9 @@ the whole source is in this repository and you can build it yourself (below). Ch
 ## Where the data comes from, and what it sends
 
 The program asks a free community service (adsb.fi, with adsb.lol as a backup) which planes are near a point. The only things sent
-are that point and a distance. They see your internet address, like any website would. There is no account, no tracking and nothing about your PC.
+are that point and a distance. (If you turn on "Show where planes come from and are going", which is off by default, the airline callsigns of the
+planes on screen are also sent, one at a time, to adsbdb.com to look up each flight's origin and destination. Routes are kept in memory only,
+and a route is hidden if it cannot be right for where the plane actually is. adsbdb's route data comes with a no-copying notice, so see `NOTICE`.) They see your internet address, like any website would. There is no account, no tracking and nothing about your PC.
 
 Those services have their own rules. adsb.fi is for **personal, non-commercial use** and asks for credit; adsb.lol gives you
 500 requests a day without a key. FlightWall asks about once every 10 seconds, uses adsb.lol only as a backup, and backs off if a

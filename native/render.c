@@ -1,5 +1,6 @@
 #include "render.h"
 #include "names.h"
+#include "route.h"
 #include "world.h"
 #include <math.h>
 #include <stdio.h>
@@ -31,6 +32,8 @@ static char *gch; static uint32_t *gcol; static uint8_t *occ;          // the fr
 static char *pch; static uint32_t *pcol;                               // what is on screen right now
 static int *seaIdx, nsea, queryNm, fullNext = 1;
 // The airport shown in close-up (the one nearest the centre that we have runways for), and where that close-up sits on screen.
+static int boardOn, boardX, hoverPx = -1, hoverPy = -1, lastHoverAc = -1;   // the flight board down the right side, and the mouse
+typedef struct { char hex[8]; int x, y, w, h; } LabelRect; static LabelRect labRect[MAX_AC]; static int nLabRect;   // where each plane's text went last frame, so the mouse can pick a plane by its name too
 static int focusAp = -1, nfr; static const WorldRunway *fr[10];   // the airport nearest the centre, drawn on the map itself
 static RECT dirty[700]; static int ndirty;
 typedef struct { int x, y; char text[8]; int major; } Stat; static Stat *apList; static int napList;
@@ -38,14 +41,19 @@ typedef struct { int x, y; const char *name; } CityPos; static CityPos *cityList
 
 static double dlon(double lon, double centre) { double d = lon - centre; while (d > 180) d -= 360; while (d < -180) d += 360; return d; }   // east-west distance in degrees the short way round, so a map over Fiji or Chukotka does not split at 180
 static double near_focus_km(double lat, double lon);
+static const char *arr_dep(const Aircraft *a, double lat, double lon);
 static void project(double lat, double lon, double *cx, double *cy) {
   double dx = dlon(lon, cfg.lon) * 111.32 * cosLat0, dy = (lat - cfg.lat) * 110.57;
-  *cx = cols / 2.0 + dx / kmPerCol; *cy = rows / 2.0 - dy / kmPerRow;
+  *cx = homeX + dx / kmPerCol; *cy = homeY - dy / kmPerRow;   // homeX is the middle of the part of the screen the board leaves free
 }
 static unsigned hash2(int x, int y, int k) { unsigned h = (unsigned)x * 73856093u ^ (unsigned)y * 19349663u ^ (unsigned)k * 83492791u; h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15; return h; }
 
 /* ---- the land, filled row by row ------------------------------------------------------------------------- */
 static double near_focus_km(double lat, double lon) { if (focusAp < 0) return 1e9; const WorldAirport *ap = &WORLD_AIRPORTS[focusAp]; double dx = dlon(lon, ap->lon) * 111.32 * cos(ap->lat * PI / 180), dy = (lat - ap->lat) * 110.57; return sqrt(dx * dx + dy * dy); }
+static const char *arr_dep(const Aircraft *a, double lat, double lon) {   // low and close to the drawn airport: coming or going
+  if (focusAp < 0 || a->ground || !a->hasAlt || a->alt >= 6000 || !a->hasRate || near_focus_km(lat, lon) >= 18) return NULL; return a->rate < -300 ? "ARR" : a->rate > 300 ? "DEP" : NULL; }
+static int route_fits_airport(const Aircraft *a, double lat, double lon, const RouteInfo *ro) {   // a plane landing or taking off here must have this airport at one end of its route
+  if (!arr_dep(a, lat, lon) || focusAp < 0) return 1; const char *iata = WORLD_AIRPORTS[focusAp].iata; return !strcmp(ro->from.iata, iata) || !strcmp(ro->to.iata, iata); }
 static int cmpf(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return x < y ? -1 : x > y; }
 static void build_land(void) {
   memset(landMask, 0, (size_t)cols * rows);
@@ -110,7 +118,7 @@ static void build_static(void) {
     int coast = (x == 0 || !landMask[i - 1]) || (x == cols - 1 || !landMask[i + 1]) || (y == 0 || !landMask[i - cols]) || (y == rows - 1 || !landMask[i + cols]);
     bch[i] = coast ? ':' : '.'; bcol[i] = coast ? T->coast : T->land; }
   // Range rings at a third, two thirds and the full radius from the centre, each labelled with its distance.
-  homeX = cols / 2.0; homeY = rows / 2.0;
+  homeX = boardOn ? boardX / 2.0 : cols / 2.0; homeY = rows / 2.0;   // with the board, the map's centre sits in the middle of what is left of the screen
   for (int k = 1; k <= 3; k++) { double rk = cfg.radiusKm * k / 3.0; ring_cells(rk, '.', T->ring, 0);
     char lab[16]; snprintf(lab, sizeof lab, "%dkm", (int)(rk + 0.5)); int lx = (int)(homeX + rk / kmPerCol) + 1; if (k == 3) lx = (int)(homeX + rk / kmPerCol) - (int)strlen(lab) - 1;
     for (int i = 0; lab[i]; i++) { int x = lx + i, y = (int)homeY + 1; if (x >= 0 && x < cols && y < rows - 1) { bch[y * cols + x] = lab[i]; bcol[y * cols + x] = T->ring; } } }
@@ -149,6 +157,7 @@ void render_setup(HDC dc, int W, int H) {
   HGDIOBJ old = SelectObject(dc, font); TEXTMETRICA tm; GetTextMetricsA(dc, &tm); SIZE sz; GetTextExtentPoint32A(dc, "MMMMMMMMMM", 10, &sz); SelectObject(dc, old);
   cw = sz.cx / 10; if (cw < 4) cw = 4; ch = tm.tmHeight + tm.tmExternalLeading; if (ch < 8) ch = 8;
   cols = W / cw; rows = H / ch; if (cols > 500) cols = 500; if (rows > 250) rows = 250; if (cols < 20) cols = 20; if (rows < 10) rows = 10;
+  boardOn = cfg.board && cols >= 110 && rows >= 32; boardX = cols - 38; homeX = boardOn ? boardX / 2.0 : cols / 2.0; homeY = rows / 2.0;   // the board is 36 wide like the IN VIEW box under it, with a gap
   cosLat0 = cos(cfg.lat * PI / 180); if (cosLat0 < 0.05) cosLat0 = 0.05;
   double kmPerPx = 2.0 * cfg.radiusKm / ((double)rows * ch); kmPerRow = kmPerPx * ch; kmPerCol = kmPerPx * cw;
   double halfW = cols * kmPerCol / 2, halfH = cfg.radiusKm; queryNm = (int)ceil(sqrt(halfW * halfW + halfH * halfH) / 1.852); if (queryNm > 250) queryNm = 250;
@@ -156,6 +165,8 @@ void render_setup(HDC dc, int W, int H) {
   seaIdx = malloc(n * sizeof(int)); apList = malloc(sizeof(Stat) * (WORLD_NAIRPORTS + 1)); cityList = malloc(sizeof(CityPos) * (rows / 3 + 8));
   bgBrush = CreateSolidBrush(T->bg); build_land(); build_static(); ntr = 0; fullNext = 1;
 }
+void render_set_cursor(int px, int py) { hoverPx = px; hoverPy = py; }
+int render_hover_aircraft(void) { return lastHoverAc; }
 void render_free(void) {
   free(bch); free(bcol); free(landMask); free(gch); free(gcol); free(occ); free(pch); free(pcol); free(seaIdx); free(apList); free(cityList);
   bch = gch = pch = NULL; bcol = gcol = pcol = NULL; landMask = occ = NULL; seaIdx = NULL; apList = NULL; cityList = NULL;
@@ -232,7 +243,7 @@ void render_frame(HDC dc, double now, const Aircraft *ac, int n, const AdsbStatu
   for (int i = 0; i < n; i++) {
     double dt = now - ac[i].t0; if (dt < 0) dt = 0; if (dt > 90) dt = 90; double lat = ac[i].lat, lon = ac[i].lon;
     if (ac[i].hasGs && ac[i].hasTrack && !ac[i].ground && ac[i].gs > 20) { double km = ac[i].gs * 1.852 * dt / 3600.0, tr = ac[i].track * PI / 180; lat += km * cos(tr) / 110.57; lon += km * sin(tr) / (111.32 * cos(lat * PI / 180)); }
-    project(lat, lon, &cx, &cy); if (cx < 0 || cx >= cols || cy < 1 || cy >= rows - 1) continue;
+    project(lat, lon, &cx, &cy); if (cx < 0 || cx >= cols || cy < 1 || cy >= rows - 1 || (boardOn && cx >= boardX - 1)) continue;   // planes under the board are only in the board's count
     double dxk = (cx - homeX) * kmPerCol, dyk = (homeY - cy) * kmPerRow;
     q[nq].lat = lat; q[nq].lon = lon; q[nq].i = i; q[nq].x = (int)cx; q[nq].y = (int)cy; q[nq].fx = cx; q[nq].fy = cy; q[nq].km = sqrt(dxk * dxk + dyk * dyk); q[nq].d = (cx - homeX) * (cx - homeX) + (cy - homeY) * (cy - homeY) * 4;
     q[nq].br = atan2(dxk, dyk); if (q[nq].br < 0) q[nq].br += 2 * PI; nq++;
@@ -254,6 +265,33 @@ void render_frame(HDC dc, double now, const Aircraft *ac, int n, const AdsbStatu
     if (nearI >= 0) { const Aircraft *a = &ac[q[nearI].i]; snprintf(ln, sizeof ln, "nearest  %-8s %4.0f km", a->flight[0] ? a->flight : a->hex, nearKm); put_text(px + 2, py + 9, ln, T->label); }
     snprintf(ln, sizeof ln, "+"); while ((int)strlen(ln) < pw - 1) strcat(ln, "-"); strcat(ln, "+"); put_text(px, py + ph - 1, ln, T->hud); }
 
+  // Which plane is the mouse on? A board row if it is over the board, else a plane (or the cell next to one) on the map.
+  int hoverK = -1; lastHoverAc = -1; int hcx = hoverPx >= 0 ? hoverPx / cw : -1, hcy = hoverPy >= 0 ? hoverPy / ch : -1;
+  int bx = cols - 38, by = 2, bwid = 36, bcap = rows - 15, nrow = (bcap - by - 1) / 2, bbot = by + 1 + 2 * 4;   // the board sits above the IN VIEW box; two lines per flight
+  if (hcx >= 0 && !(boardOn && hcx >= bx && hcx < bx + bwid && hcy >= by)) { double best = 1e9;
+    for (int k = 0; k < nq; k++) { int dx = q[k].x - hcx, dy = q[k].y - hcy; if (abs(dx) <= 2 && abs(dy) <= 1) { double d = dx * dx + 4.0 * dy * dy; if (d < best) { best = d; hoverK = k; } } } 
+    if (hoverK < 0) for (int r = 0; r < nLabRect && hoverK < 0; r++) { const LabelRect *lr = &labRect[r];   // not on a plane: on its name? (the text from the last frame, which has hardly moved)
+      if (hcx < lr->x || hcx >= lr->x + lr->w || hcy < lr->y || hcy >= lr->y + lr->h) continue;
+      for (int k = 0; k < nq; k++) if (!strncmp(ac[q[k].i].hex, lr->hex, 8)) { hoverK = k; break; } } }
+  if (boardOn && nrow > 0) {
+    int shown = nq < nrow ? nq : nrow; { int used = shown < 4 ? 4 : shown; if (used > nrow) used = nrow; bbot = by + 1 + 2 * used; }   // the box is as tall as its flights (at least four), so a quiet sky is not a tall empty frame
+    char ln[96]; snprintf(ln, sizeof ln, "+-- FLIGHTS (%d) ", nq); while ((int)strlen(ln) < bwid - 1) strcat(ln, "-"); strcat(ln, "+"); put_text(bx, by, ln, T->hud);
+    for (int y = by + 1; y < bbot; y++) { put_text(bx, y, "|", T->hud); put_text(bx + bwid - 1, y, "|", T->hud); for (int c = 1; c < bwid - 1; c++) put_char(bx + c, y, ' ', T->bg, 1); }
+    if (hcx >= bx && hcx < bx + bwid && hcy > by && hcy < bbot) { int rr = (hcy - by - 1) / 2; if (rr < shown) hoverK = rr; }
+    for (int r2 = 0; r2 < shown; r2++) {
+      const Aircraft *a = &ac[q[r2].i]; int hot = r2 == hoverK; int y = by + 1 + 2 * r2; const char *cs = a->flight[0] ? a->flight : a->hex; const char *al = airline_name(a->flight), *tn = type_name(a->type);
+      char name[40]; snprintf(name, sizeof name, "%s%s%s", al ? al : "", al && tn ? " " : "", tn ? tn : (al ? "" : a->type)); if (strlen(name) > 24 && al) snprintf(name, sizeof name, "%s", al);   // too long for the board: the airline alone
+      char l1[48]; snprintf(l1, sizeof l1, "%c%-7.7s %-.24s", hot ? '>' : ' ', cs, name); l1[bwid - 2] = 0;
+      char alt[16] = ""; if (a->ground) snprintf(alt, sizeof alt, "ground"); else if (a->hasAlt) { if (a->alt >= 18000) snprintf(alt, sizeof alt, "FL%03d", (int)(a->alt / 100 + 0.5)); else snprintf(alt, sizeof alt, "%dft", (int)(a->alt + 0.5)); }
+      char rt[12] = ""; if (cfg.routes && !a->ground) { RouteInfo ri, ro; if (route_get(a->flight, &ri) && route_shown(&ri, q[r2].lat, q[r2].lon, a->track, a->hasTrack, a->ground, &ro) && route_fits_airport(a, q[r2].lat, q[r2].lon, &ro)) snprintf(rt, sizeof rt, "%s>%s", ro.from.iata, ro.to.iata); }
+      const char *tag = arr_dep(a, q[r2].lat, q[r2].lon); char gs[12] = ""; if (a->hasGs && !a->ground) snprintf(gs, sizeof gs, "%dkt", (int)(a->gs + 0.5));
+      char l2[64]; snprintf(l2, sizeof l2, "  %s%s%s%s%s%s%.0fkm%s%s", rt, rt[0] ? " " : "", alt, alt[0] ? " " : "", gs, gs[0] ? " " : "", q[r2].km, tag ? " " : "", tag ? tag : "");
+      l2[bwid - 2] = 0;
+      uint32_t col = hot ? T->hot : T->alt[altBand(a)]; put_text(bx + 1, y, l1, col); put_text(bx + 1, y + 1, l2, hot ? T->label : T->hud); }
+    if (nq > shown) { char more[32]; snprintf(more, sizeof more, "+-- %d more ", nq - shown); snprintf(ln, sizeof ln, "%s", more); while ((int)strlen(ln) < bwid - 1) strcat(ln, "-"); strcat(ln, "+"); put_text(bx, bbot, ln, T->hud); }
+    else { snprintf(ln, sizeof ln, "+"); while ((int)strlen(ln) < bwid - 1) strcat(ln, "-"); strcat(ln, "+"); put_text(bx, bbot, ln, T->hud); }
+  }
+  if (hoverK >= 0) lastHoverAc = q[hoverK].i;
   for (int k = 0; k < nq; k++) occ[q[k].y * cols + q[k].x] = 1;   // a plane's own cell is taken before any place name goes down
   // Airports (beacons that blink) and the biggest cities, so the map has something to be oriented by.
   if (focusAp >= 0) {
@@ -282,13 +320,16 @@ void render_frame(HDC dc, double now, const Aircraft *ac, int n, const AdsbStatu
       for (int s = 2; s <= 6; s++) if (((s + phase) & 1) == 0) { double x = q[k].fx + s * stepKm * sin(tr2) / kmPerCol, y = q[k].fy - s * stepKm * cos(tr2) / kmPerRow; soft_char((int)x, (int)y, '.', mixc(T->bg, col, 0.45 - s * 0.045)); } } }
   for (int k = 0; k < nq; k++) { const Aircraft *a = &ac[q[k].i]; double diff = fmod(theta - q[k].br + 4 * PI, 2 * PI), ping = diff < 2.2 ? 1.0 - diff / 2.2 : 0.0; uint32_t col = mixc(T->alt[altBand(a)], T->hot, 0.9 * ping * ping);
     put_char(q[k].x, q[k].y, a->ground ? 'x' : (a->hasTrack ? arrow(a->track) : '+'), col, 1);
-    if (k == nearI) { soft_char(q[k].x - 1, q[k].y, '[', T->hot); soft_char(q[k].x + 1, q[k].y, ']', T->hot); } }
+    if (k == nearI || k == hoverK) { soft_char(q[k].x - 1, q[k].y, '[', T->hot); soft_char(q[k].x + 1, q[k].y, ']', T->hot); } }
   // Labels, nearest first. A plane's text "decodes" out of noise the first moment it appears.
-  for (int k = 0; k < nq; k++) { const Aircraft *a = &ac[q[k].i]; double diff = fmod(theta - q[k].br + 4 * PI, 2 * PI), ping = diff < 2.2 ? 1.0 - diff / 2.2 : 0.0; uint32_t col = mixc(a->ground ? mixc(T->alt[0], T->bg, 0.3) : T->alt[altBand(a)], T->hot, 0.8 * ping * ping);
+  nLabRect = 0;
+  for (int kk = 0; kk < nq; kk++) { int k = kk; if (hoverK >= 0) k = kk == 0 ? hoverK : (kk <= hoverK ? kk - 1 : kk);   // the plane under the mouse is labelled first
+    const Aircraft *a = &ac[q[k].i]; double diff = fmod(theta - q[k].br + 4 * PI, 2 * PI), ping = diff < 2.2 ? 1.0 - diff / 2.2 : 0.0; uint32_t col = mixc(a->ground ? mixc(T->alt[0], T->bg, 0.3) : T->alt[altBand(a)], T->hot, 0.8 * ping * ping);
     char l1[40] = "", l2[40] = "";
     if (cfg.labCallsign) snprintf(l1, sizeof l1, "%s", a->flight[0] ? a->flight : a->hex);
     if (cfg.labType && a->type[0] && !a->ground) { size_t L = strlen(l1); snprintf(l1 + L, sizeof l1 - L, "%s%s", L ? " " : "", a->type); }
-    if (cfg.names && k == nearI && !a->ground) {   // the nearest plane gets its airline and aircraft written out; everyone else keeps the short codes, so the screen stays calm
+    int spot = k == hoverK || (cfg.names && k == nearI && !a->ground);
+    if (spot) {   // the nearest plane, and any plane the mouse is on, gets its airline and aircraft written out; everyone else keeps the short codes, so the screen stays calm
       const char *al = airline_name(a->flight), *tn = type_name(a->type);
       if (al || tn) { snprintf(l1, sizeof l1, "%s%s%s", al ? al : "", al && tn ? " " : "", tn ? tn : (al ? "" : a->type)); if (cfg.labCallsign && a->flight[0] && al) { size_t L = strlen(l1); snprintf(l1 + L, sizeof l1 - L, " (%s)", a->flight); } } }
     if (cfg.labAlt && !a->ground) { if (a->hasAlt) { if (a->alt >= 18000) snprintf(l2, sizeof l2, "FL%03d", (int)(a->alt / 100 + 0.5)); else snprintf(l2, sizeof l2, "%dft", (int)(a->alt + 0.5));
@@ -297,12 +338,22 @@ void render_frame(HDC dc, double now, const Aircraft *ac, int n, const AdsbStatu
     if (k == nearI && !a->ground) { size_t L = strlen(l2); snprintf(l2 + L, sizeof l2 - L, "%s%.0fkm", L ? " " : "", nearKm); }
     if (focusAp >= 0 && !a->ground && a->hasAlt && a->alt < 6000 && a->hasRate && near_focus_km(q[k].lat, q[k].lon) < 18) {   // low and close to the drawn airport: say whether it is coming or going
       const char *tag = a->rate < -300 ? "ARR" : a->rate > 300 ? "DEP" : NULL; if (tag) { size_t L = strlen(l2); snprintf(l2 + L, sizeof l2 - L, "%s%s", L ? " " : "", tag); } }
+    char l3[48] = "";   // the route: the nearest plane gets city names on a line of its own, everyone else a short "BLR>MAA" on line two
+    if (cfg.routes && (!a->ground || k == hoverK)) { RouteInfo ri, ro;
+      if (route_get(a->flight, &ri) && route_shown(&ri, q[k].lat, q[k].lon, a->track, a->hasTrack, a->ground, &ro) && route_fits_airport(a, q[k].lat, q[k].lon, &ro)) {
+        if (spot && ro.from.city[0] && ro.to.city[0]) snprintf(l3, sizeof l3, "%s to %s", ro.from.city, ro.to.city);
+        else { char *dst = l2[0] ? l2 : l1; size_t L = strlen(dst); snprintf(dst + L, sizeof l2 - L, "%s%s>%s", L ? " " : "", ro.from.iata, ro.to.iata); } } }
+    if (!l2[0] && l3[0]) { strcpy(l2, l3); l3[0] = 0; }
     if (!l1[0] && l2[0]) { strcpy(l1, l2); l2[0] = 0; }
     if (!l1[0]) continue;
-    Trail *tr = find_trail(a->hex); double age = tr ? now - tr->first : 99; if (age >= 0 && age < 2.0) { int reveal = (int)(age * 22); static const char noise[] = "#%&@*+=?/<>"; for (int c = reveal; l1[c]; c++) if (l1[c] != ' ') l1[c] = noise[hash2(q[k].x + c, q[k].y, frame) % 11]; for (int c = reveal - 4; l2[c < 0 ? 0 : c] && c < (int)strlen(l2); c++) if (c >= 0 && l2[c] != ' ') l2[c] = noise[hash2(q[k].x + c, q[k].y + 1, frame) % 11]; }
-    int n1 = (int)strlen(l1), n2 = (int)strlen(l2), w = n1 > n2 ? n1 : n2, two = n2 > 0, cx2 = q[k].x, cy2 = q[k].y;
-    struct { int x, y; } tries[] = { { cx2 + 2, cy2 }, { cx2 - 1 - w, cy2 }, { cx2 - w / 2, cy2 - 2 - (two ? 1 : 0) }, { cx2 - w / 2, cy2 + 2 }, { cx2 + 2, cy2 - 1 }, { cx2 - 1 - w, cy2 - 1 } };
-    for (int t = 0; t < 6; t++) { int x = tries[t].x, y = tries[t].y; if (!free_span(x, y, n1) || (two && !free_span(x, y + 1, n2))) continue; put_text(x, y, l1, col); if (two) put_text(x, y + 1, l2, mixc(T->hud, T->hot, 0.6 * ping)); break; } }
+    Trail *tr = find_trail(a->hex); double age = tr ? now - tr->first : 99; if (age >= 0 && age < 2.0) { int reveal = (int)(age * 22); static const char noise[] = "#%&@*+=?/<>"; int len1 = (int)strlen(l1), len2 = (int)strlen(l2);   // bounded by the text, never by finding a terminator: reveal can pass the end of a 40-byte buffer
+      for (int c = reveal < 0 ? 0 : reveal; c < len1; c++) if (l1[c] != ' ') l1[c] = noise[hash2(q[k].x + c, q[k].y, frame) % 11];
+      for (int c = reveal - 4 < 0 ? 0 : reveal - 4; c < len2; c++) if (l2[c] != ' ') l2[c] = noise[hash2(q[k].x + c, q[k].y + 1, frame) % 11]; }
+    int n1 = (int)strlen(l1), n2 = (int)strlen(l2), n3 = (int)strlen(l3), w = n1 > n2 ? n1 : n2, cx2 = q[k].x, cy2 = q[k].y; if (n3 > w) w = n3; int lines = 1 + (n2 > 0) + (n3 > 0);
+    struct { int x, y; } tries[] = { { cx2 + 2, cy2 }, { cx2 - 1 - w, cy2 }, { cx2 - w / 2, cy2 - 1 - lines }, { cx2 - w / 2, cy2 + 2 }, { cx2 + 2, cy2 - 1 }, { cx2 - 1 - w, cy2 - 1 } };
+    for (int t = 0; t < 6; t++) { int x = tries[t].x, y = tries[t].y; if (!free_span(x, y, n1) || (n2 && !free_span(x, y + 1, n2)) || (n3 && !free_span(x, y + 2, n3))) continue;
+      if (nLabRect < MAX_AC) { LabelRect *lr = &labRect[nLabRect++]; memcpy(lr->hex, a->hex, 8); lr->x = x; lr->y = y; lr->w = w; lr->h = lines; }
+      put_text(x, y, l1, col); if (n2) put_text(x, y + 1, l2, mixc(T->hud, T->hot, 0.6 * ping)); if (n3) put_text(x, y + 2, l3, mixc(T->hud, T->hot, 0.4 * ping)); break; } }
 
   flush(dc);
 }
@@ -320,6 +371,36 @@ int render_selftest(HDC dc, FILE *out) {
   CHECK(fabs(ye - yw) < 1e-9, "both sides of the 180 line are on the same row");
   CHECK(fabs(xc - homeX) < 1e-6 && fabs(yc - homeY) < 1e-6, "the centre of the map projects to the home cell");
   CHECK(xe > homeX && xw > homeX, "places east of the centre are drawn to the right, across the 180 line too");
+  { // the first two seconds of a plane's life scramble its label; this once ran off the end of a buffer and hung the wallpaper
+    cfg.lat = 13.0827; cfg.lon = 80.2707; cfg.radiusKm = 25; cfg.names = 1; cfg.labCallsign = cfg.labType = cfg.labAlt = cfg.labSpeed = 1; render_setup(dc, 1920, 1080);
+    Aircraft pl[2]; memset(pl, 0, sizeof pl); double t0 = 1000.0; AdsbStatus st; memset(&st, 0, sizeof st); st.ok = 1; st.count = 2;
+    snprintf(pl[0].hex, sizeof pl[0].hex, "800001"); snprintf(pl[0].flight, sizeof pl[0].flight, "AXB1578"); snprintf(pl[0].type, sizeof pl[0].type, "B38M"); pl[0].lat = 13.05; pl[0].lon = 80.24; pl[0].alt = 12400; pl[0].gs = 288; pl[0].track = 20; pl[0].rate = 1800; pl[0].hasAlt = pl[0].hasGs = pl[0].hasTrack = pl[0].hasRate = 1; pl[0].t0 = t0;
+    pl[1] = pl[0]; snprintf(pl[1].hex, sizeof pl[1].hex, "800002"); snprintf(pl[1].flight, sizeof pl[1].flight, "AIC222"); snprintf(pl[1].type, sizeof pl[1].type, "B788"); pl[1].lat = 13.12; pl[1].lon = 80.33;
+    for (int i = 0; i <= 23; i++) render_frame(dc, t0 + i * 0.09, pl, 2, &st);   // steps through ages 0 to 2.07 s, including the last fifth of a second
+    CHECK(1, "a new plane's label scramble finishes for every age, including the last fifth of a second (a hang here fails the run by timeout)");
+  }
+  { // the flight board and hover: many planes, many screen sizes, the mouse in and out of the board (this once-style bug class hangs or crashes, so it is exercised hard)
+    static const int sizes[][2] = { { 1000, 600 }, { 1280, 720 }, { 1366, 768 }, { 1920, 1080 }, { 2560, 1080 }, { 3840, 2160 } }; static Aircraft many[40]; memset(many, 0, sizeof many);
+    static const char *airl[] = { "IGO", "AIC", "AXB", "VTI", "SIA", "UAE", "QTR", "THY", "ZZZ", "N12" }; static const char *typ[] = { "A21N", "B788", "B38M", "A320", "A359", "B77W", "A388", "ZZZZ", "B77L", "A20N" };
+    cfg.lat = 13.0827; cfg.lon = 80.2707; cfg.radiusKm = 40; cfg.board = 1; cfg.names = 1; cfg.routes = 0; AdsbStatus st2; memset(&st2, 0, sizeof st2); st2.ok = 1; st2.count = 40; double t1 = 5000.0; int okAll = 1, picked = 0;
+    for (int i = 0; i < 40; i++) { snprintf(many[i].hex, sizeof many[i].hex, "9%05d", i); snprintf(many[i].flight, sizeof many[i].flight, "%s%d%s", airl[i % 10], 100 + i * 37, i % 3 ? "" : "AB"); snprintf(many[i].type, sizeof many[i].type, "%s", typ[(i * 3) % 10]);
+      many[i].lat = 13.0827 + (((i * 7) % 21) - 10) * 0.025; many[i].lon = 80.2707 + (((i * 11) % 25) - 12) * 0.03; many[i].alt = 1000 + i * 900; many[i].gs = 150 + i * 8; many[i].track = i * 29 % 360; many[i].rate = (i % 3 - 1) * 1200; many[i].t0 = t1;
+      many[i].hasAlt = many[i].hasGs = many[i].hasTrack = many[i].hasRate = 1; many[i].ground = i % 13 == 0; }
+    for (int s = 0; s < 6; s++) { render_setup(dc, sizes[s][0], sizes[s][1]);
+      for (int step = 0; step < 4; step++) { for (int cx = -1; cx < 3; cx++) { render_set_cursor(cx < 0 ? -1 : sizes[s][0] * (cx + 1) / 4, cx < 0 ? -1 : sizes[s][1] / (2 + step)); render_frame(dc, t1 + step * 0.7 + cx * 0.05, many, 40, &st2); } }
+      if (sizes[s][0] >= 1280) { render_set_cursor(-1, -1); render_frame(dc, t1 + 3, many, 40, &st2); picked += render_hover_aircraft() == -1; } }
+    render_set_cursor(-1, -1); CHECK(okAll && picked >= 1, "the board and the hover card draw without trouble on every screen size, with the mouse anywhere");
+    // the mouse on a plane picks that plane
+    render_setup(dc, 1920, 1080); render_frame(dc, t1 + 4, many, 40, &st2); int found = 0;
+    for (int py = 40; py < 1000 && !found; py += 14) for (int px = 20; px < 1450; px += 8) { render_set_cursor(px, py); render_frame(dc, t1 + 4, many, 40, &st2); if (render_hover_aircraft() >= 0) { found = 1; break; } }
+    CHECK(found, "the mouse over a plane on the map picks a plane"); render_set_cursor(-1, -1); render_frame(dc, t1 + 4, many, 40, &st2); CHECK(render_hover_aircraft() == -1, "the mouse off the wallpaper picks nothing");
+    { // the mouse on a plane's NAME (a cell well away from the plane itself) picks that plane
+      render_frame(dc, t1 + 4, many, 40, &st2); static LabelRect snap[MAX_AC]; int ns = nLabRect; memcpy(snap, labRect, sizeof(LabelRect) * ns); int byName = 0, tried = 0;
+      for (int r = 0; r < ns && tried < 12; r++) { tried++; render_set_cursor((snap[r].x + snap[r].w - 1) * cw + cw / 2, snap[r].y * ch + ch / 2); render_frame(dc, t1 + 4, many, 40, &st2);
+        int h = render_hover_aircraft(); if (h >= 0 && !strncmp(many[h].hex, snap[r].hex, 8)) byName++; }
+      render_set_cursor(-1, -1); render_frame(dc, t1 + 4, many, 40, &st2);
+      CHECK(ns > 0 && byName >= 1, "the mouse on a plane's name picks that plane"); }
+  }
   render_free(); cfg = save; return bad;
 #undef CHECK
 }
