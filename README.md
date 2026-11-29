@@ -23,7 +23,7 @@ check for new versions. The last page of the setup shows a preview with made-up 
 
 ## Install
 
-1. Download `FlightWall-Setup.exe` from the Releases page.
+1. Download `FlightWall-Setup.exe` from the [latest release](https://github.com/Dheirav/flightwall/releases/latest).
 2. Double-click it. Windows may say "Windows protected your PC" because the file is not signed yet: choose **More info**, then **Run anyway**.
 3. Type your city, pick how far to look, click **Install**.
 
