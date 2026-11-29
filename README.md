@@ -14,12 +14,27 @@ when routes are on). Point the mouse at a plane on the map, at its name, or at a
 written out, cities if routes are on, and its row lights up. The mouse only counts while it is over the bare desktop, because the wallpaper
 sits behind your windows and lets clicks pass through, so it cannot receive mouse events itself and reads the pointer position instead.
 Nothing important depends on it: touch and keyboard users get everything except the hover card.
+The IN VIEW box also says which runway is in use: planes that are low and lined up with a runway tell which end they are landing on or taking off from
+(for example "runway  ARR 07  DEP 07"), and an end counts for twenty minutes after the last plane was seen on it.
+A plane squawking 7700 (emergency), 7600 (radio failure) or 7500 (hijack code) gets a blinking red banner across the top, red brackets, a "SQK" tag and a
+"!" in the flight list, and a notification if it is within twice your radius. Those codes are sometimes set by mistake or in training, so FlightWall only
+says what the code means. Notifications only come while the wallpaper is being drawn (it makes no extra requests to watch while a window covers it).
 It sits behind your desktop icons and stops drawing when a window covers it.
 
-Things you can change in the settings window (right-click the tray icon, then "Change location or look"): the colour theme, including a
-colour-blind safe one; the text size; which screen it uses; what is written beside each plane; battery saving (at most 4 frames a second
+Things you can change in the settings window (right-click the tray icon, then "Change location or look"): the colour theme (dark blue, amber, green radar,
+grey, a colour-blind safe one, a light "paper" theme for bright desktops, ocean, sunset and neon); the text size; which screen it uses; what is written beside each plane; battery saving (at most 4 frames a second
 on battery); a list of callsign starts or aircraft types you want a notification for (for example `IGO, B744`); and an opt-in
-check for new versions. The last page of the setup shows a preview with made-up planes, drawn by the same code as the wallpaper.
+check for new versions; emergency alerts; and the daily list. The last page of the setup shows a preview with made-up planes, drawn by the same code as the wallpaper.
+
+**Colour theme.** Right-click the tray icon, then "Colour theme", to change the look at once (the setup window has the same list). Changing it only repaints: it sends no new request to the plane service.
+
+**My places.** Right-click the tray icon, then "My places": "Save this place" keeps the current city and radius (up to eight), and clicking a saved
+place switches the wallpaper to it straight away. Useful if you move between home, hostel and hometown.
+
+**The daily list.** FlightWall keeps a small text file, `spotter.txt` next to the program, with one line per day: how many aircraft and airlines flew over your circle,
+the busiest hour, the highest, fastest and closest, the most seen airline and type. Tray icon, "Sightings", shows today so far. It counts aircraft in flight inside your
+circle while the wallpaper is being drawn, so a day with the PC off is a short line; a plane seen before and after a restart is not counted twice, and if you switch places
+that day's line mixes both. It stays on your PC and can be switched off in the settings; deleting the file is always safe.
 
 ## Install
 
@@ -59,7 +74,7 @@ the whole source is in this repository and you can build it yourself (below). Ch
 The program asks a free community service (adsb.fi, with adsb.lol as a backup) which planes are near a point. The only things sent
 are that point and a distance. (If you turn on "Show where planes come from and are going", which is off by default, the airline callsigns of the
 planes on screen are also sent, one at a time, to adsbdb.com to look up each flight's origin and destination. Routes are kept in memory only,
-and a route is hidden if it cannot be right for where the plane actually is. adsbdb's route data comes with a no-copying notice, so see `NOTICE`.) They see your internet address, like any website would. There is no account, no tracking and nothing about your PC.
+and a route is hidden if it cannot be right for where the plane actually is. adsbdb's route data comes with a no-copying notice, so see `NOTICE`.) They see your internet address, like any website would. There is no account, no tracking and nothing about your PC. The daily list and your saved places stay on your PC.
 
 Those services have their own rules. adsb.fi is for **personal, non-commercial use** and asks for credit; adsb.lol gives you
 500 requests a day without a key. FlightWall asks about once every 10 seconds, uses adsb.lol only as a backup, and backs off if a

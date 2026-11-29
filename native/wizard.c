@@ -48,6 +48,7 @@ int fw_install(const char *srcExe, int startup, int startmenu) {
   stop_running();
   if (_stricmp(srcExe, exe)) { // an older copy may still be shutting down, and Windows will not overwrite a program that is open: keep trying for a few seconds
     int copied = 0; for (int i = 0; i < 30 && !copied; i++) { copied = CopyFileA(srcExe, exe, FALSE); if (!copied) Sleep(300); } if (!copied) return 0; }
+  if (cfg.nPlaces == 0 && GetFileAttributesA(ini) != INVALID_FILE_ATTRIBUTES) cfg_places_from(ini);   // reinstalling over an old copy keeps its saved places
   { char saved[MAX_PATH]; strcpy(saved, iniPath); strcpy(iniPath, ini); int ok = cfg_save(); strcpy(iniPath, saved); if (!ok) return 0; }
   if (startmenu) for (int i = 0; i < 3; i++) { link_named(CSIDL_PROGRAMS, START_LINKS[i][0], link, sizeof link); fw_make_shortcut(exe, START_LINKS[i][1], dir, START_LINKS[i][2], link); }
   fw_startup_set(exe, dir, startup);
@@ -66,7 +67,7 @@ int fw_uninstall(void) {
 }
 
 /* ---- the wizard window --------------------------------------------------------------------------------------------- */
-enum { ID_BACK = 100, ID_NEXT, ID_UNINST, ID_SEARCH, ID_LIST, ID_LAT, ID_LON, ID_RADIUS, ID_THEME, ID_FONT, ID_CALL, ID_TYPE, ID_ALT, ID_SPEED, ID_AIRP, ID_CITY, ID_TRAIL, ID_STARTUP, ID_MENU, ID_SUMMARY, ID_MONITOR, ID_MONLBL, ID_NAMES, ID_BATT, ID_UPD, ID_WATCH, ID_PREVIEW, ID_INSTALLINFO, ID_ROUTES, ID_BOARD };
+enum { ID_BACK = 100, ID_NEXT, ID_UNINST, ID_SEARCH, ID_LIST, ID_LAT, ID_LON, ID_RADIUS, ID_THEME, ID_FONT, ID_CALL, ID_TYPE, ID_ALT, ID_SPEED, ID_AIRP, ID_CITY, ID_TRAIL, ID_STARTUP, ID_MENU, ID_SUMMARY, ID_MONITOR, ID_MONLBL, ID_NAMES, ID_BATT, ID_UPD, ID_WATCH, ID_PREVIEW, ID_INSTALLINFO, ID_ROUTES, ID_BOARD, ID_EMERG, ID_SPOT };
 #define NPAGES 5
 static HWND win, hBack, hNext, hUninst, pageCtl[NPAGES][24]; static int pageN[NPAGES];
 static HFONT fNormal, fTitle, fBig; static int dpi = 96, page, wmode, selPlace = -1, programmatic, matches[400], nmatch, *byPop, nmon;
@@ -117,10 +118,10 @@ static int read_where(void) {
   if (nmon > 1) { int mi = (int)SendMessageA(ctl(ID_MONITOR), CB_GETCURSEL, 0, 0); cfg.monitor = mi < 0 ? 0 : mi; } return 1;
 }
 static void read_look(void) {
-  static const char *names[] = { "dark", "amber", "green", "mono", "cb" }; int t = (int)SendMessageA(ctl(ID_THEME), CB_GETCURSEL, 0, 0); strcpy(cfg.theme, names[t < 0 ? 0 : t]);
+  int t = (int)SendMessageA(ctl(ID_THEME), CB_GETCURSEL, 0, 0); snprintf(cfg.theme, sizeof cfg.theme, "%s", render_theme_key(t < 0 ? 0 : t));
   int f = (int)SendMessageA(ctl(ID_FONT), CB_GETCURSEL, 0, 0); cfg.fontPx = fonts[f < 0 ? 0 : f];
   cfg.labCallsign = checked(ID_CALL); cfg.labType = checked(ID_TYPE); cfg.labAlt = checked(ID_ALT); cfg.labSpeed = checked(ID_SPEED); cfg.airports = checked(ID_AIRP); cfg.cities = checked(ID_CITY); cfg.trails = checked(ID_TRAIL);
-  cfg.board = checked(ID_BOARD); cfg.routes = checked(ID_ROUTES); cfg.names = checked(ID_NAMES); cfg.batterySaver = checked(ID_BATT); cfg.updateCheck = checked(ID_UPD);
+  cfg.board = checked(ID_BOARD); cfg.routes = checked(ID_ROUTES); cfg.names = checked(ID_NAMES); cfg.batterySaver = checked(ID_BATT); cfg.updateCheck = checked(ID_UPD); cfg.emergency = checked(ID_EMERG); cfg.spotter = checked(ID_SPOT);
   { char wt[160]; GetWindowTextA(ctl(ID_WATCH), wt, sizeof wt); char *s = wt; while (*s == ' ') s++; snprintf(cfg.watch, sizeof cfg.watch, "%s", s); }
 }
 static int firstPage(void) { return wmode == 1 ? 1 : 0; }
@@ -243,8 +244,10 @@ int wizard_run(int mode, const char *exePath, int startPage, int autoCloseSec) {
   mk(2, "STATIC", "Other:", SS_LEFT, X, 298, Wd, 20, 0, 0);
   mk(2, "BUTTON", "Use less power on battery (fewer frames)", BS_AUTOCHECKBOX | WS_TABSTOP, X, 320, 250, 22, ID_BATT, 0);
   mk(2, "BUTTON", "Tell me about new versions (asks GitHub)", BS_AUTOCHECKBOX | WS_TABSTOP, X + 270, 320, 254, 22, ID_UPD, 0);
-  mk(2, "STATIC", "Notify me when these appear: callsign starts or aircraft types, separated by commas (for example IGO, B744)", SS_LEFT, X, 354, Wd, 36, 0, 0);
-  mk(2, "EDIT", "", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, X, 392, Wd, 26, ID_WATCH, 0);
+  mk(2, "BUTTON", "Alert me about emergency squawks", BS_AUTOCHECKBOX | WS_TABSTOP, X, 344, 250, 22, ID_EMERG, 0);
+  mk(2, "BUTTON", "Keep a daily list of what I see", BS_AUTOCHECKBOX | WS_TABSTOP, X + 270, 344, 254, 22, ID_SPOT, 0);
+  mk(2, "STATIC", "Notify me when these appear: callsign starts or aircraft types, separated by commas (for example IGO, B744)", SS_LEFT, X, 372, Wd, 32, 0, 0);
+  mk(2, "EDIT", "", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, X, 408, Wd, 26, ID_WATCH, 0);
   // page 3: install (or, when only changing settings, just the preview)
   mk(3, "STATIC", "Ready to install", SS_LEFT, X, 14, Wd, 24, 0x4001, fTitle);
   mk(3, "STATIC", "", SS_BITMAP, X, 44, Wd, 190, ID_PREVIEW, 0);
@@ -264,13 +267,13 @@ int wizard_run(int mode, const char *exePath, int startPage, int autoCloseSec) {
 
   const char *rl[] = { "One city, close: about 25 km (airport runways readable)", "One city: about 40 km (planes visibly move)", "Close: about 100 km (watch planes line up and land)", "Medium: about 250 km (a good mix)", "Wide: about 500 km (the whole region)", "Very wide: about 1000 km" };
   for (int i = 0; i < 6; i++) SendMessageA(ctl(ID_RADIUS), CB_ADDSTRING, 0, (LPARAM)rl[i]);
-  const char *tl[] = { "Dark blue", "Amber", "Green radar", "Mono (grey)", "Colour-blind safe" }; for (int i = 0; i < 5; i++) SendMessageA(ctl(ID_THEME), CB_ADDSTRING, 0, (LPARAM)tl[i]);
+  for (int i = 0; i < render_theme_count(); i++) SendMessageA(ctl(ID_THEME), CB_ADDSTRING, 0, (LPARAM)render_theme_label(i));
   const char *fl[] = { "Automatic (fits your screen)", "Small", "Medium", "Large" }; for (int i = 0; i < 4; i++) SendMessageA(ctl(ID_FONT), CB_ADDSTRING, 0, (LPARAM)fl[i]);
   { int ri = 3; for (int i = 0; i < 6; i++) if (radii[i] == cfg.radiusKm) ri = i; select_combo(ID_RADIUS, ri);
-    int ti = 0; const char *tn[] = { "dark", "amber", "green", "mono", "cb" }; for (int i = 0; i < 5; i++) if (!_stricmp(cfg.theme, tn[i])) ti = i; select_combo(ID_THEME, ti);
+    select_combo(ID_THEME, render_theme_index(cfg.theme));
     int fi = 0; for (int i = 0; i < 4; i++) if (fonts[i] == cfg.fontPx) fi = i; select_combo(ID_FONT, fi); }
   setcheck(ID_CALL, cfg.labCallsign); setcheck(ID_TYPE, cfg.labType); setcheck(ID_ALT, cfg.labAlt); setcheck(ID_SPEED, cfg.labSpeed); setcheck(ID_AIRP, cfg.airports); setcheck(ID_CITY, cfg.cities); setcheck(ID_TRAIL, cfg.trails);
-  setcheck(ID_BOARD, cfg.board); setcheck(ID_ROUTES, cfg.routes); setcheck(ID_NAMES, cfg.names); setcheck(ID_BATT, cfg.batterySaver); setcheck(ID_UPD, cfg.updateCheck); SetWindowTextA(ctl(ID_WATCH), cfg.watch);
+  setcheck(ID_BOARD, cfg.board); setcheck(ID_ROUTES, cfg.routes); setcheck(ID_NAMES, cfg.names); setcheck(ID_BATT, cfg.batterySaver); setcheck(ID_UPD, cfg.updateCheck); setcheck(ID_EMERG, cfg.emergency); setcheck(ID_SPOT, cfg.spotter); SetWindowTextA(ctl(ID_WATCH), cfg.watch);
   { RECT mons[8]; nmon = fw_list_monitors(mons, 8); for (int i = 0; i < nmon; i++) { char b[80]; snprintf(b, sizeof b, "Screen %d%s (%dx%d)", i + 1, i == 0 ? ", main" : "", (int)(mons[i].right - mons[i].left), (int)(mons[i].bottom - mons[i].top)); SendMessageA(ctl(ID_MONITOR), CB_ADDSTRING, 0, (LPARAM)b); } select_combo(ID_MONITOR, cfg.monitor < nmon ? cfg.monitor : 0); }
   setcheck(ID_STARTUP, 0); setcheck(ID_MENU, 1);   // starting with Windows is opt-in: it is the thing security software likes least
   if (cfg.configured) { char b[40]; programmatic = 1; snprintf(b, sizeof b, "%.4f", cfg.lat); SetWindowTextA(ctl(ID_LAT), b); snprintf(b, sizeof b, "%.4f", cfg.lon); SetWindowTextA(ctl(ID_LON), b); programmatic = 0; }

@@ -4,7 +4,7 @@
 // same JSON for "everything within N nautical miles of a point". A background thread asks every refresh seconds.
 #define MAX_AC 600
 typedef struct {
-  char hex[8], flight[10], type[8];
+  char hex[8], flight[10], type[8], squawk[6];   // squawk: the four-digit transponder code, as text
   double lat, lon, alt, gs, track, rate;   // alt in feet, gs in knots, track in degrees, rate in feet per minute
   double t0;                               // fw_now() at which lat/lon was true, for dead reckoning between requests
   int ground, hasAlt, hasGs, hasTrack, hasRate;

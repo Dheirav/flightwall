@@ -34,6 +34,7 @@ static int parse_aircraft(J *j, Aircraft *a, double tnow) {
     if (!strcmp(key, "hex")) jstr(j, a->hex, sizeof a->hex);
     else if (!strcmp(key, "flight")) { jstr(j, a->flight, sizeof a->flight); for (int n = (int)strlen(a->flight); n > 0 && a->flight[n - 1] == ' '; n--) a->flight[n - 1] = 0; }
     else if (!strcmp(key, "t")) jstr(j, a->type, sizeof a->type);
+    else if (!strcmp(key, "squawk")) { if (*j->p == '"') jstr(j, a->squawk, sizeof a->squawk); else skip_value(j); }
     else if (!strcmp(key, "alt_baro")) { if (*j->p == '"') { char s[16]; jstr(j, s, sizeof s); if (!strcmp(s, "ground")) a->ground = 1; } else { a->alt = jnum(j); a->hasAlt = 1; } }
     else if (!strcmp(key, "gs")) { a->gs = jnum(j); a->hasGs = 1; }
     else if (!strcmp(key, "track")) { a->track = jnum(j); a->hasTrack = 1; }

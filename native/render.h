@@ -14,5 +14,9 @@ int render_hover_aircraft(void);                         // index into the aircr
 void render_invalidate(void);                            // force the next frame to repaint everything
 int render_query_nm(void);                               // how far from the centre the data request must reach to fill the screen
 uint32_t render_bg_bgr(void);
+int render_theme_count(void);
+const char *render_theme_key(int i);                     // the name stored in flightwall.ini
+const char *render_theme_label(int i);                   // the name shown to people
+int render_theme_index(const char *key);                 // position of a stored name in that list (0, the default, when it is not known)
 void render_free(void);
 int render_selftest(HDC dc, FILE *out);                 // map-projection checks; returns the number that failed

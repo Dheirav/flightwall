@@ -62,6 +62,11 @@ It happened once (a Trojan-category quarantine on a friend's PC), while a Defend
 - The city search covers every place of 15,000 people or more.
 - A flight list on the right of wide screens (turn it off in the settings), and hovering a plane, its name or a list row shows its full details. Hover only works while the mouse is over the bare desktop.
 - Optional routes (where each plane came from and is going), off by default.
+- A "My places" list in the tray menu to switch between saved cities (home, hostel, hometown).
+- A blinking red banner, red brackets and a notification when a plane squawks 7700, 7600 or 7500 (the codes can be set by mistake, so it only says what they mean).
+- Which runway is in use, in the IN VIEW box, from the planes that are landing or taking off.
+- More colour themes, including a light one ("paper") for bright desktops, and a "Colour theme" entry in the tray menu to change it at once.
+- A small daily list of what flew over, kept on their own PC in `spotter.txt` (tray icon, "Sightings"); it can be switched off in the settings.
 
 ## What it shows
 A map of their region in text, with the planes as arrows coloured by altitude, a radar sweep that makes planes glow as it

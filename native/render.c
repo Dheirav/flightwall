@@ -10,14 +10,20 @@
 #define PI 3.14159265358979
 typedef struct { uint32_t bg, land, coast, label, hud, ring, wave, hot, alt[5]; } Theme;   // all BGR, as GDI wants them
 #define RGBX(r, g, b) ((uint32_t)((r) | ((g) << 8) | ((b) << 16)))
-static const char *THEME_NAMES[] = { "dark", "amber", "green", "mono", "cb" };
-#define NTHEMES 5
+static const char *THEME_NAMES[] = { "dark", "amber", "green", "mono", "cb", "paper", "ocean", "sunset", "neon" };
+#define NTHEMES 9
+static const char *THEME_LABELS[] = { "Dark blue", "Amber", "Green radar", "Mono (grey)", "Colour-blind safe", "Paper (light)", "Ocean", "Sunset", "Neon" };   // what the tray menu and the settings window call them
 static const Theme THEMES[] = {
   { RGBX(7, 10, 15),  RGBX(34, 44, 58),  RGBX(78, 102, 132), RGBX(200, 208, 220), RGBX(135, 147, 165), RGBX(38, 54, 76),  RGBX(30, 46, 70),  RGBX(255, 255, 255), { RGBX(110, 120, 138), RGBX(255, 155, 61),  RGBX(255, 210, 61),  RGBX(91, 224, 192),  RGBX(124, 196, 255) } },
   { RGBX(10, 8, 5),   RGBX(48, 34, 16),  RGBX(110, 80, 36),  RGBX(255, 224, 168), RGBX(168, 134, 80),  RGBX(70, 50, 22),  RGBX(54, 40, 18),  RGBX(255, 250, 235), { RGBX(120, 102, 72),  RGBX(255, 122, 42),  RGBX(255, 166, 61),  RGBX(255, 210, 122), RGBX(255, 240, 200) } },
   { RGBX(4, 10, 6),   RGBX(20, 44, 30),  RGBX(48, 120, 76),  RGBX(156, 255, 180), RGBX(79, 165, 106),  RGBX(26, 66, 42),  RGBX(20, 54, 34),  RGBX(235, 255, 240), { RGBX(70, 100, 82),   RGBX(120, 200, 100), RGBX(170, 240, 110), RGBX(120, 255, 170), RGBX(210, 255, 220) } },
   { RGBX(10, 10, 10), RGBX(36, 36, 36),  RGBX(88, 88, 88),   RGBX(225, 225, 225), RGBX(136, 136, 136), RGBX(52, 52, 52),  RGBX(40, 40, 40),  RGBX(255, 255, 255), { RGBX(100, 100, 100), RGBX(150, 150, 150), RGBX(185, 185, 185), RGBX(220, 220, 220), RGBX(255, 255, 255) } },
   { RGBX(7, 10, 15),  RGBX(34, 44, 58),  RGBX(78, 102, 132), RGBX(200, 208, 220), RGBX(135, 147, 165), RGBX(38, 54, 76),  RGBX(30, 46, 70),  RGBX(255, 255, 255), { RGBX(110, 120, 138), RGBX(213, 94, 0),    RGBX(240, 228, 66),  RGBX(86, 180, 233),  RGBX(204, 121, 167) } },
+  // paper: a light theme for bright desktops (text 13:1 and the plane colours at least 3.9:1 against the background)
+  { RGBX(246, 243, 236), RGBX(232, 227, 216), RGBX(160, 150, 128), RGBX(34, 38, 46),    RGBX(88, 92, 102),   RGBX(222, 216, 203), RGBX(228, 222, 210), RGBX(0, 0, 0),       { RGBX(122, 122, 122), RGBX(176, 64, 0),   RGBX(138, 92, 0),   RGBX(0, 112, 92),   RGBX(24, 84, 196) } },
+  { RGBX(3, 12, 26),     RGBX(14, 40, 66),    RGBX(52, 112, 156),  RGBX(196, 226, 246), RGBX(110, 160, 196), RGBX(18, 50, 80),    RGBX(14, 42, 70),    RGBX(255, 255, 255), { RGBX(90, 120, 146),  RGBX(255, 176, 64), RGBX(255, 226, 96), RGBX(96, 232, 214), RGBX(150, 214, 255) } },
+  { RGBX(16, 8, 22),     RGBX(46, 24, 52),    RGBX(122, 70, 110),  RGBX(255, 224, 214), RGBX(184, 138, 160), RGBX(60, 32, 64),    RGBX(50, 26, 56),    RGBX(255, 255, 255), { RGBX(128, 100, 128), RGBX(255, 112, 92), RGBX(255, 170, 84), RGBX(255, 214, 120), RGBX(255, 160, 224) } },
+  { RGBX(4, 4, 10),      RGBX(20, 18, 40),    RGBX(96, 84, 200),   RGBX(230, 230, 255), RGBX(150, 150, 210), RGBX(30, 26, 64),    RGBX(24, 20, 50),    RGBX(255, 255, 255), { RGBX(100, 100, 140), RGBX(255, 60, 180), RGBX(255, 230, 0),  RGBX(0, 255, 160),  RGBX(0, 210, 255) } },
 };
 static const Theme *T = &THEMES[0];
 static uint32_t mixc(uint32_t a, uint32_t b, double t) { if (t < 0) t = 0; if (t > 1) t = 1;
@@ -55,6 +61,37 @@ static const char *arr_dep(const Aircraft *a, double lat, double lon) {   // low
   if (focusAp < 0 || a->ground || !a->hasAlt || a->alt >= 6000 || !a->hasRate || near_focus_km(lat, lon) >= 18) return NULL; return a->rate < -300 ? "ARR" : a->rate > 300 ? "DEP" : NULL; }
 static int route_fits_airport(const Aircraft *a, double lat, double lon, const RouteInfo *ro) {   // a plane landing or taking off here must have this airport at one end of its route
   if (!arr_dep(a, lat, lon) || focusAp < 0) return 1; const char *iata = WORLD_AIRPORTS[focusAp].iata; return !strcmp(ro->from.iata, iata) || !strcmp(ro->to.iata, iata); }
+
+// Which runway is in use. A low plane close to the drawn airport that is lined up with a runway (within 2 km of its centre line, flying along it)
+// tells us which end is being used, and for what. An end counts for 20 minutes after the last plane was seen on it.
+typedef struct { char id[4]; int dep; double at; } RwUse; static RwUse rwUse[24]; static int nRwUse;
+static double angdiff(double a, double b) { double d = fmod(fabs(a - b), 360.0); return d > 180 ? 360 - d : d; }
+static void runway_seen(const Aircraft *a, double lat, double lon, double now) {
+  const char *tag = arr_dep(a, lat, lon); if (!tag || !a->hasTrack) return; int dep = tag[0] == 'D'; const char *bestId = NULL; double bestCross = 1e9;
+  for (int k = 0; k < nfr; k++) { const WorldRunway *r = fr[k];
+    double la1 = r->lat1 / 1e5, lo1 = r->lon1 / 1e5, la2 = r->lat2 / 1e5, lo2 = r->lon2 / 1e5, cl = cos(la1 * PI / 180);
+    double ux = dlon(lo2, lo1) * 111.32 * cl, uy = (la2 - la1) * 110.57, len = sqrt(ux * ux + uy * uy); if (len < 0.3) continue; ux /= len; uy /= len;
+    double px = dlon(lon, lo1) * 111.32 * cl, py = (lat - la1) * 110.57, along = px * ux + py * uy, cross = fabs(px * uy - py * ux);
+    if (cross > 2.0 || along < -20 || along > len + 20 || cross >= bestCross) continue;
+    double rb = atan2(ux, uy) * 180 / PI; const char *id = angdiff(a->track, rb) < 25 ? r->le : angdiff(a->track, rb + 180) < 25 ? r->he : NULL;   // flying from the "le" end towards the "he" end means runway le is in use
+    if (id && id[0]) { bestId = id; bestCross = cross; } }
+  if (!bestId) return;
+  for (int i = 0; i < nRwUse; i++) if (rwUse[i].dep == dep && !strcmp(rwUse[i].id, bestId)) { rwUse[i].at = now; return; }
+  int slot = nRwUse < 24 ? nRwUse++ : 0; if (nRwUse == 24) { double oldest = 1e18; for (int i = 0; i < 24; i++) if (rwUse[i].at < oldest) { oldest = rwUse[i].at; slot = i; } }
+  snprintf(rwUse[slot].id, sizeof rwUse[slot].id, "%s", bestId); rwUse[slot].dep = dep; rwUse[slot].at = now;
+}
+static int runway_text(double now, char *out, size_t n) {   // "ARR 25R  DEP 07": the ends used in the last 20 minutes, newest first, two of each at most
+  out[0] = 0; int total = 0;
+  for (int dep = 0; dep < 2; dep++) { char part[40] = ""; int shown = 0; int used[24] = { 0 };
+    for (; shown < 2; shown++) { int best = -1; for (int i = 0; i < nRwUse; i++) if (!used[i] && rwUse[i].dep == dep && now - rwUse[i].at < 1200 && (best < 0 || rwUse[i].at > rwUse[best].at)) best = i;
+      if (best < 0) break; used[best] = 1; size_t L = strlen(part); snprintf(part + L, sizeof part - L, " %s", rwUse[best].id); }
+    if (shown) { size_t L = strlen(out); snprintf(out + L, n - L, "%s%s%s", L ? "  " : "", dep ? "DEP" : "ARR", part); total += shown; } }
+  return total;
+}
+// A squawk of 7700, 7600 or 7500 is how a pilot tells air traffic control something is wrong. It is also sometimes set by mistake or in training, so we say what the code means and no more.
+static double rel_lum_bg(void) { double v[3] = { (T->bg & 255) / 255.0, ((T->bg >> 8) & 255) / 255.0, ((T->bg >> 16) & 255) / 255.0 }, l = 0; static const double w[3] = { 0.2126, 0.7152, 0.0722 }; for (int i = 0; i < 3; i++) l += w[i] * v[i]; return l; }   // rough brightness of the background
+static int is_emergency(const Aircraft *a) { return !a->ground && squawk_meaning(a->squawk) != NULL; }   // a parked plane with a stuck code is not an emergency in the air
+static uint32_t alert_col(double now) { uint32_t red = rel_lum_bg() > 0.5 ? RGBX(190, 0, 0) : RGBX(255, 64, 64); return ((int)(now * 1.6)) & 1 ? red : mixc(T->bg, red, 0.75); }   // blinks between full and dim; a darker red on light themes
 static int cmpf(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return x < y ? -1 : x > y; }
 static void build_land(void) {
   memset(landMask, 0, (size_t)cols * rows);
@@ -151,7 +188,7 @@ static void build_static(void) {
 }
 
 void render_setup(HDC dc, int W, int H) {
-  render_free(); W_ = W; H_ = H; focusAp = -1; nfr = 0;
+  render_free(); W_ = W; H_ = H; focusAp = -1; nfr = 0; nRwUse = 0;
   for (int i = 0; i < NTHEMES; i++) if (!_stricmp(cfg.theme, THEME_NAMES[i])) T = &THEMES[i];
   fontPx = cfg.fontPx ? cfg.fontPx : (H / 62 < 10 ? 10 : H / 62);
   font = CreateFontA(-fontPx, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, FIXED_PITCH | FF_MODERN, "Consolas");
@@ -174,6 +211,10 @@ void render_free(void) {
   if (font) { DeleteObject(font); font = NULL; } if (bgBrush) { DeleteObject(bgBrush); bgBrush = NULL; }
 }
 int render_query_nm(void) { return queryNm; }
+int render_theme_count(void) { return NTHEMES; }
+const char *render_theme_key(int i) { return i >= 0 && i < NTHEMES ? THEME_NAMES[i] : ""; }       // what the ini file holds: "paper"
+const char *render_theme_label(int i) { return i >= 0 && i < NTHEMES ? THEME_LABELS[i] : ""; }    // what people read: "Paper (light)"
+int render_theme_index(const char *key) { for (int i = 0; i < NTHEMES; i++) if (key && !_stricmp(key, THEME_NAMES[i])) return i; return 0; }   // an unknown name means the default, as the renderer treats it
 uint32_t render_bg_bgr(void) { return T->bg; }
 void render_invalidate(void) { fullNext = 1; }
 int render_dirty(const RECT **r) { *r = dirty; return ndirty; }
@@ -254,8 +295,10 @@ void render_frame(HDC dc, double now, const Aircraft *ac, int n, const AdsbStatu
   int bandCount[5] = { 0 }; double fastest = 0, highest = -1; int fastI = -1, highI = -1, nearI = -1; double nearKm = 1e9;
   for (int k = 0; k < nq; k++) { const Aircraft *a = &ac[q[k].i]; bandCount[altBand(a)]++; if (a->ground) continue;
     if (a->hasGs && a->gs > fastest) { fastest = a->gs; fastI = k; } if (a->hasAlt && a->alt > highest) { highest = a->alt; highI = k; } if (q[k].km < nearKm) { nearKm = q[k].km; nearI = k; } }
+  int emI = -1; for (int k = 0; k < nq; k++) { const Aircraft *a = &ac[q[k].i]; runway_seen(a, q[k].lat, q[k].lon, now); if (is_emergency(a) && (emI < 0 || q[k].km < q[emI].km)) emI = k; }
+  if (emI >= 0) { const Aircraft *a = &ac[q[emI].i]; char b[120]; snprintf(b, sizeof b, "!! %s squawking %s (%s), %.0f km away !!", a->flight[0] ? a->flight : a->hex, a->squawk, squawk_meaning(a->squawk), q[emI].km); int x = (int)homeX - (int)strlen(b) / 2; if (x < 0) x = 0; put_text(x, 1, b, alert_col(now)); }   // a banner across the top of the map, blinking
   // The panel, bottom right, if the screen is big enough for it.
-  if (cols >= 110 && rows >= 32) { int pw = 36, ph = 11, px = cols - pw - 2, py = rows - ph - 2; int maxc = 1; for (int b = 0; b < 5; b++) if (bandCount[b] > maxc) maxc = bandCount[b];
+  if (cols >= 110 && rows >= 32) { int pw = 36, ph = focusAp >= 0 ? 12 : 11, px = cols - pw - 2, py = rows - ph - 2; int maxc = 1; for (int b = 0; b < 5; b++) if (bandCount[b] > maxc) maxc = bandCount[b];
     char ln[80]; snprintf(ln, sizeof ln, "+-- IN VIEW "); while ((int)strlen(ln) < pw - 1) strcat(ln, "-"); strcat(ln, "+"); put_text(px, py, ln, T->hud);
     for (int r = 1; r < ph - 1; r++) { put_text(px, py + r, "|", T->hud); put_text(px + pw - 1, py + r, "|", T->hud); for (int c = 1; c < pw - 1; c++) put_char(px + c, py + r, ' ', T->bg, 1); }
     const char *bn[5] = { "on ground", "below 5k ft", "5k - 15k ft", "15k - 30k ft", "above 30k ft" };
@@ -264,11 +307,12 @@ void render_frame(HDC dc, double now, const Aircraft *ac, int n, const AdsbStatu
     if (fastI >= 0) { const Aircraft *a = &ac[q[fastI].i]; snprintf(ln, sizeof ln, "fastest  %-8s %4.0f kt", a->flight[0] ? a->flight : a->hex, a->gs); put_text(px + 2, py + 7, ln, T->label); }
     if (highI >= 0) { const Aircraft *a = &ac[q[highI].i]; snprintf(ln, sizeof ln, "highest  %-8s FL%03d", a->flight[0] ? a->flight : a->hex, (int)(a->alt / 100)); put_text(px + 2, py + 8, ln, T->label); }
     if (nearI >= 0) { const Aircraft *a = &ac[q[nearI].i]; snprintf(ln, sizeof ln, "nearest  %-8s %4.0f km", a->flight[0] ? a->flight : a->hex, nearKm); put_text(px + 2, py + 9, ln, T->label); }
+    if (focusAp >= 0) { char rw[40]; int any = runway_text(now, rw, sizeof rw); snprintf(ln, sizeof ln, "runway  %s", any ? rw : "(none seen yet)"); ln[pw - 3] = 0; put_text(px + 2, py + 10, ln, T->label); }
     snprintf(ln, sizeof ln, "+"); while ((int)strlen(ln) < pw - 1) strcat(ln, "-"); strcat(ln, "+"); put_text(px, py + ph - 1, ln, T->hud); }
 
   // Which plane is the mouse on? A board row if it is over the board, else a plane (or the cell next to one) on the map.
   int hoverK = -1; lastHoverAc = -1; int hcx = hoverPx >= 0 ? hoverPx / cw : -1, hcy = hoverPy >= 0 ? hoverPy / ch : -1;
-  int bx = cols - 38, by = 2, bwid = 36, bcap = rows - 15, nrow = (bcap - by - 1) / 2, bbot = by + 1 + 2 * 4;   // the board sits above the IN VIEW box; two lines per flight
+  int bx = cols - 38, by = 2, bwid = 36, bcap = rows - 16, nrow = (bcap - by - 1) / 2, bbot = by + 1 + 2 * 4;   // the board sits above the IN VIEW box; two lines per flight
   if (hcx >= 0 && !(boardOn && hcx >= bx && hcx < bx + bwid && hcy >= by)) { double best = 1e9;
     for (int k = 0; k < nq; k++) { int dx = q[k].x - hcx, dy = q[k].y - hcy; if (abs(dx) <= 2 && abs(dy) <= 1) { double d = dx * dx + 4.0 * dy * dy; if (d < best) { best = d; hoverK = k; } } } 
     const LabelRect *via = NULL;
@@ -291,13 +335,14 @@ void render_frame(HDC dc, double now, const Aircraft *ac, int n, const AdsbStatu
     for (int r2 = 0; r2 < shown; r2++) {
       const Aircraft *a = &ac[q[r2].i]; int hot = r2 == hoverK; int y = by + 1 + 2 * r2; const char *cs = a->flight[0] ? a->flight : a->hex; const char *al = airline_name(a->flight), *tn = type_name(a->type);
       char name[40]; snprintf(name, sizeof name, "%s%s%s", al ? al : "", al && tn ? " " : "", tn ? tn : (al ? "" : a->type)); if (strlen(name) > 24 && al) snprintf(name, sizeof name, "%s", al);   // too long for the board: the airline alone
-      char l1[48]; snprintf(l1, sizeof l1, "%c%-7.7s %-.24s", hot ? '>' : ' ', cs, name); l1[bwid - 2] = 0;
+      char l1[48]; int em = is_emergency(a); snprintf(l1, sizeof l1, "%c%-7.7s %-.24s", hot ? '>' : em ? '!' : ' ', cs, name); l1[bwid - 2] = 0;
       char alt[16] = ""; if (a->ground) snprintf(alt, sizeof alt, "ground"); else if (a->hasAlt) { if (a->alt >= 18000) snprintf(alt, sizeof alt, "FL%03d", (int)(a->alt / 100 + 0.5)); else snprintf(alt, sizeof alt, "%dft", (int)(a->alt + 0.5)); }
       char rt[12] = ""; if (cfg.routes && !a->ground) { RouteInfo ri, ro; if (route_get(a->flight, &ri) && route_shown(&ri, q[r2].lat, q[r2].lon, a->track, a->hasTrack, a->ground, &ro) && route_fits_airport(a, q[r2].lat, q[r2].lon, &ro)) snprintf(rt, sizeof rt, "%s>%s", ro.from.iata, ro.to.iata); }
       const char *tag = arr_dep(a, q[r2].lat, q[r2].lon); char gs[12] = ""; if (a->hasGs && !a->ground) snprintf(gs, sizeof gs, "%dkt", (int)(a->gs + 0.5));
-      char l2[64]; snprintf(l2, sizeof l2, "  %s%s%s%s%s%s%.0fkm%s%s", rt, rt[0] ? " " : "", alt, alt[0] ? " " : "", gs, gs[0] ? " " : "", q[r2].km, tag ? " " : "", tag ? tag : "");
+      char sqs[12] = ""; if (em) snprintf(sqs, sizeof sqs, "SQK %s ", a->squawk);
+      char l2[64]; snprintf(l2, sizeof l2, "  %s%s%s%s%s%s%s%.0fkm%s%s", sqs, rt, rt[0] ? " " : "", alt, alt[0] ? " " : "", gs, gs[0] ? " " : "", q[r2].km, tag ? " " : "", tag ? tag : "");
       l2[bwid - 2] = 0;
-      uint32_t col = hot ? T->hot : T->alt[altBand(a)]; put_text(bx + 1, y, l1, col); put_text(bx + 1, y + 1, l2, hot ? T->label : T->hud); }
+      uint32_t col = em ? alert_col(now) : hot ? T->hot : T->alt[altBand(a)]; put_text(bx + 1, y, l1, col); put_text(bx + 1, y + 1, l2, em ? col : hot ? T->label : T->hud); }
     if (nq > shown) { char more[32]; snprintf(more, sizeof more, "+-- %d more ", nq - shown); snprintf(ln, sizeof ln, "%s", more); while ((int)strlen(ln) < bwid - 1) strcat(ln, "-"); strcat(ln, "+"); put_text(bx, bbot, ln, T->hud); }
     else { snprintf(ln, sizeof ln, "+"); while ((int)strlen(ln) < bwid - 1) strcat(ln, "-"); strcat(ln, "+"); put_text(bx, bbot, ln, T->hud); }
   }
@@ -328,9 +373,9 @@ void render_frame(HDC dc, double now, const Aircraft *ac, int n, const AdsbStatu
     if (tr) for (int p = 0; p < tr->n; p++) { double x, y; project(tr->lat[p], tr->lon[p], &x, &y); int xi = (int)x, yi = (int)y; if (xi == q[k].x && yi == q[k].y) continue; soft_char(xi, yi, '.', mixc(T->bg, col, 0.25 + 0.55 * (p + 1) / tr->n)); }
     if (a->hasTrack && a->hasGs && a->gs > 100) { double tr2 = a->track * PI / 180, stepKm = kmPerCol * 1.3; int phase = (int)(now * (1.5 + a->gs / 300.0));
       for (int s = 2; s <= 6; s++) if (((s + phase) & 1) == 0) { double x = q[k].fx + s * stepKm * sin(tr2) / kmPerCol, y = q[k].fy - s * stepKm * cos(tr2) / kmPerRow; soft_char((int)x, (int)y, '.', mixc(T->bg, col, 0.45 - s * 0.045)); } } }
-  for (int k = 0; k < nq; k++) { const Aircraft *a = &ac[q[k].i]; double diff = fmod(theta - q[k].br + 4 * PI, 2 * PI), ping = diff < 2.2 ? 1.0 - diff / 2.2 : 0.0; uint32_t col = mixc(T->alt[altBand(a)], T->hot, 0.9 * ping * ping);
+  for (int k = 0; k < nq; k++) { const Aircraft *a = &ac[q[k].i]; double diff = fmod(theta - q[k].br + 4 * PI, 2 * PI), ping = diff < 2.2 ? 1.0 - diff / 2.2 : 0.0; uint32_t col = mixc(T->alt[altBand(a)], T->hot, 0.9 * ping * ping); if (is_emergency(a)) col = alert_col(now);
     put_char(q[k].x, q[k].y, a->ground ? 'x' : (a->hasTrack ? arrow(a->track) : '+'), col, 1);
-    if (k == nearI || k == hoverK) { soft_char(q[k].x - 1, q[k].y, '[', T->hot); soft_char(q[k].x + 1, q[k].y, ']', T->hot); } }
+    if (k == nearI || k == hoverK || is_emergency(a)) { uint32_t bc = is_emergency(a) ? alert_col(now) : T->hot; soft_char(q[k].x - 1, q[k].y, '[', bc); soft_char(q[k].x + 1, q[k].y, ']', bc); } }
   // Labels, nearest first. A plane's text "decodes" out of noise the first moment it appears.
   nLabRect = 0;
   for (int kk = 0; kk < nq; kk++) { int k = kk; if (hoverK >= 0) k = kk == 0 ? hoverK : (kk <= hoverK ? kk - 1 : kk);   // the plane under the mouse is labelled first
@@ -348,6 +393,7 @@ void render_frame(HDC dc, double now, const Aircraft *ac, int n, const AdsbStatu
     if (k == nearI && !a->ground) { size_t L = strlen(l2); snprintf(l2 + L, sizeof l2 - L, "%s%.0fkm", L ? " " : "", nearKm); }
     if (focusAp >= 0 && !a->ground && a->hasAlt && a->alt < 6000 && a->hasRate && near_focus_km(q[k].lat, q[k].lon) < 18) {   // low and close to the drawn airport: say whether it is coming or going
       const char *tag = a->rate < -300 ? "ARR" : a->rate > 300 ? "DEP" : NULL; if (tag) { size_t L = strlen(l2); snprintf(l2 + L, sizeof l2 - L, "%s%s", L ? " " : "", tag); } }
+    int em = is_emergency(a); if (em) { char tmp[40]; snprintf(tmp, sizeof tmp, "SQK %s%s%s", a->squawk, l2[0] ? " " : "", l2); snprintf(l2, sizeof l2, "%s", tmp); col = alert_col(now); }
     char l3[48] = "";   // the route: the nearest plane gets city names on a line of its own, everyone else a short "BLR>MAA" on line two
     if (cfg.routes && (!a->ground || k == hoverK)) { RouteInfo ri, ro;
       if (route_get(a->flight, &ri) && route_shown(&ri, q[k].lat, q[k].lon, a->track, a->hasTrack, a->ground, &ro) && route_fits_airport(a, q[k].lat, q[k].lon, &ro)) {
@@ -363,12 +409,16 @@ void render_frame(HDC dc, double now, const Aircraft *ac, int n, const AdsbStatu
     struct { int x, y; } tries[] = { { cx2 + 2, cy2 }, { cx2 - 1 - w, cy2 }, { cx2 - w / 2, cy2 - 1 - lines }, { cx2 - w / 2, cy2 + 2 }, { cx2 + 2, cy2 - 1 }, { cx2 - 1 - w, cy2 - 1 } };
     for (int t = 0; t < 6; t++) { int x = tries[t].x, y = tries[t].y; if (!free_span(x, y, n1) || (n2 && !free_span(x, y + 1, n2)) || (n3 && !free_span(x, y + 2, n3))) continue;
       if (nLabRect < MAX_AC) { LabelRect *lr = &labRect[nLabRect++]; memcpy(lr->hex, a->hex, 8); lr->x = x; lr->y = y; lr->w = w; lr->h = lines; lr->ox = x - q[k].x; lr->oy = y - q[k].y; }
-      put_text(x, y, l1, col); if (n2) put_text(x, y + 1, l2, mixc(T->hud, T->hot, 0.6 * ping)); if (n3) put_text(x, y + 2, l3, mixc(T->hud, T->hot, 0.4 * ping)); break; } }
+      put_text(x, y, l1, col); if (n2) put_text(x, y + 1, l2, em ? col : mixc(T->hud, T->hot, 0.6 * ping)); if (n3) put_text(x, y + 2, l3, mixc(T->hud, T->hot, 0.4 * ping)); break; } }
 
   flush(dc);
 }
 
 /* ---- self-test (run by `FlightWall.exe --selftest out.txt`, and by the automatic build) ------------------------------ */
+static double rel_lum(uint32_t c) { double v[3] = { (c & 255) / 255.0, ((c >> 8) & 255) / 255.0, ((c >> 16) & 255) / 255.0 }, l = 0; static const double w[3] = { 0.2126, 0.7152, 0.0722 };
+  for (int i = 0; i < 3; i++) { double x = v[i]; x = x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4); l += w[i] * x; } return l; }
+static double contrast(uint32_t a, uint32_t b) { double x = rel_lum(a), y = rel_lum(b); if (x < y) { double t = x; x = y; y = t; } return (x + 0.05) / (y + 0.05); }
+static int grid_has(const char *str) { size_t L = strlen(str); for (int y = 0; y < rows; y++) for (int x = 0; x + (int)L <= cols; x++) if (!memcmp(pch + (size_t)y * cols + x, str, L)) return 1; return 0; }   // is this text on screen right now?
 int render_selftest(HDC dc, FILE *out) {
   int bad = 0;
 #define CHECK(c, what) do { if (!(c)) { fprintf(out, "FAIL %s\n", what); bad++; } else fprintf(out, "ok   %s\n", what); } while (0)
@@ -419,6 +469,54 @@ int render_selftest(HDC dc, FILE *out) {
         render_set_cursor(-1, -1); render_frame(dc, t1 + 4, many, 40, &st2);
         CHECK(tested >= 1 && flicker == 0, "a hovered plane does not flip back and forth while the mouse is still (its label may move to the other side)"); } }
   }
+  { // themes: readable on their own background, and every one draws
+    int okAll = 1; double worstText = 99, worstPlane = 99; char bad_[40] = "";
+    for (int i = 0; i < NTHEMES; i++) { const Theme *t = &THEMES[i]; double lab = contrast(t->label, t->bg), hud = contrast(t->hud, t->bg), hot = contrast(t->hot, t->bg); if (lab < worstText) worstText = lab; if (hud < worstText) worstText = hud;
+      for (int b = 0; b < 5; b++) { double c = contrast(t->alt[b], t->bg); if (c < worstPlane) worstPlane = c; }
+      if (lab < 7 || hud < 4.5 || hot < 7) { okAll = 0; snprintf(bad_, sizeof bad_, "%s", THEME_NAMES[i]); } }
+    CHECK(okAll, "every theme has readable text on its own background (callsigns 7:1, small print 4.5:1)"); if (!okAll) fprintf(out, "     failing theme: %s\n", bad_);
+    CHECK(worstPlane >= 3.0, "every plane colour in every theme stands out from its background (at least 3:1)");
+    CHECK(rel_lum(THEMES[5].bg) > 0.8 && rel_lum(THEMES[0].bg) < 0.05, "the paper theme really is a light one and the default really is a dark one");
+    int drew = 1; cfg.lat = 13.0827; cfg.lon = 80.2707; cfg.radiusKm = 25; Aircraft one[1]; memset(one, 0, sizeof one); snprintf(one[0].hex, sizeof one[0].hex, "900001"); snprintf(one[0].flight, sizeof one[0].flight, "IGO343"); one[0].lat = 13.1; one[0].lon = 80.3; one[0].alt = 9000; one[0].gs = 280; one[0].track = 45; one[0].hasAlt = one[0].hasGs = one[0].hasTrack = 1; one[0].t0 = 3000;
+    AdsbStatus st3; memset(&st3, 0, sizeof st3); st3.ok = 1; st3.count = 1;
+    for (int i = 0; i < NTHEMES; i++) { snprintf(cfg.theme, sizeof cfg.theme, "%s", THEME_NAMES[i]); render_setup(dc, 1920, 1080); render_frame(dc, 3005, one, 1, &st3); if (T != &THEMES[i]) drew = 0; }
+    CHECK(drew, "every theme can be chosen by name and draws a frame");
+    { double worst = 99; for (int i = 0; i < NTHEMES; i++) { snprintf(cfg.theme, sizeof cfg.theme, "%s", THEME_NAMES[i]); render_setup(dc, 1920, 1080); for (int ph = 0; ph < 2; ph++) { double c = contrast(alert_col(ph ? 0.7 : 0.0), T->bg); if (c < worst) worst = c; } }
+      CHECK(worst >= 3.0, "the emergency red can be read on every theme, in the bright and the dim half of its blink"); }
+    strcpy(cfg.theme, "dark"); }
+  { // emergency squawks: a banner, a marker on the plane and its row, and nothing for an ordinary plane or a parked one
+    cfg.lat = 13.0827; cfg.lon = 80.2707; cfg.radiusKm = 25; cfg.board = 1; cfg.names = 1; cfg.routes = 0; cfg.labCallsign = cfg.labType = cfg.labAlt = cfg.labSpeed = 1; render_setup(dc, 1920, 1080);
+    Aircraft pl[2]; memset(pl, 0, sizeof pl); AdsbStatus st3; memset(&st3, 0, sizeof st3); st3.ok = 1; st3.count = 2; double t0 = 4000;
+    snprintf(pl[0].hex, sizeof pl[0].hex, "910001"); snprintf(pl[0].flight, sizeof pl[0].flight, "AIC123"); snprintf(pl[0].type, sizeof pl[0].type, "A20N"); pl[0].lat = 13.15; pl[0].lon = 80.30; pl[0].alt = 12400; pl[0].gs = 288; pl[0].track = 20; pl[0].hasAlt = pl[0].hasGs = pl[0].hasTrack = 1; pl[0].t0 = t0 + 6;
+    pl[1] = pl[0]; snprintf(pl[1].hex, sizeof pl[1].hex, "910002"); snprintf(pl[1].flight, sizeof pl[1].flight, "IGO9"); pl[1].lat = 13.02; pl[1].lon = 80.20;
+    render_frame(dc, t0 + 6, pl, 2, &st3); CHECK(!grid_has("squawking"), "no emergency banner when nobody squawks an emergency code");
+    snprintf(pl[0].squawk, sizeof pl[0].squawk, "7700"); render_frame(dc, t0 + 6.1, pl, 2, &st3);
+    CHECK(grid_has("squawking 7700 (emergency)") && grid_has("AIC123"), "a plane squawking 7700 gets a banner naming it and the code");
+    CHECK(grid_has("SQK 7700"), "the plane's label and its row on the board carry the code");
+    snprintf(pl[0].squawk, sizeof pl[0].squawk, "7600"); render_frame(dc, t0 + 6.2, pl, 2, &st3); CHECK(grid_has("(radio failure)"), "7600 is called radio failure");
+    snprintf(pl[0].squawk, sizeof pl[0].squawk, "1200"); render_frame(dc, t0 + 6.3, pl, 2, &st3); CHECK(!grid_has("squawking"), "an ordinary code such as 1200 raises nothing");
+    snprintf(pl[0].squawk, sizeof pl[0].squawk, "7700"); pl[0].ground = 1; render_frame(dc, t0 + 6.4, pl, 2, &st3); CHECK(!grid_has("squawking"), "a parked plane with a stuck code is not announced as an emergency"); }
+  { // which runway is in use
+    cfg.lat = 13.0827; cfg.lon = 80.2707; cfg.radiusKm = 25; cfg.board = 1; cfg.names = 1; cfg.routes = 0; render_setup(dc, 1920, 1080);
+    CHECK(focusAp >= 0 && nfr > 0 && !strcmp(WORLD_AIRPORTS[focusAp].iata, "MAA"), "Chennai's airport and its runways are found");
+    int okc = 0, tot = 0; for (int i = 0; i < WORLD_NRUNWAYS; i++) { const WorldRunway *r = &WORLD_RUNWAYS[i]; int n = atoi(r->le); if (n < 1 || n > 36) continue;
+      double cl = cos(r->lat1 / 1e5 * PI / 180), ux = (r->lon2 - r->lon1) / 1e5 * 111.32 * cl, uy = (r->lat2 - r->lat1) / 1e5 * 110.57, rb = atan2(ux, uy) * 180 / PI; if (rb < 0) rb += 360; tot++; if (angdiff(rb, n * 10.0) < 35) okc++; }
+    CHECK(tot > 1000 && okc > tot * 0.95, "runways are listed low end first: flying from the first end to the second matches the first end's number");
+    if (focusAp >= 0 && nfr > 0) {
+      const WorldRunway *r = fr[0]; double la1 = r->lat1 / 1e5, lo1 = r->lon1 / 1e5, la2 = r->lat2 / 1e5, lo2 = r->lon2 / 1e5, cl = cos(la1 * PI / 180);
+      double ux = (lo2 - lo1) * 111.32 * cl, uy = (la2 - la1) * 110.57, len = sqrt(ux * ux + uy * uy); ux /= len; uy /= len; double rb = atan2(ux, uy) * 180 / PI; if (rb < 0) rb += 360;
+      Aircraft pl[3]; memset(pl, 0, sizeof pl); AdsbStatus st3; memset(&st3, 0, sizeof st3); st3.ok = 1; double t0 = 5000; char txt[80], want[16];
+      for (int i = 0; i < 3; i++) { snprintf(pl[i].hex, sizeof pl[i].hex, "92000%d", i + 1); snprintf(pl[i].flight, sizeof pl[i].flight, "TST%d", i + 1); pl[i].hasAlt = pl[i].hasGs = pl[i].hasTrack = pl[i].hasRate = 1; pl[i].gs = 140; pl[i].t0 = t0 + 5; }
+      // 0: an arrival 8 km out on the approach to the first end; 1: a departure that has just climbed past the first end the other way; 2: a plane passing across the approach
+      pl[0].lat = la1 - 8 * uy / 110.57; pl[0].lon = lo1 - 8 * ux / (111.32 * cl); pl[0].track = rb; pl[0].alt = 1500; pl[0].rate = -700;
+      pl[1].lat = la1 - 3 * uy / 110.57; pl[1].lon = lo1 - 3 * ux / (111.32 * cl); pl[1].track = fmod(rb + 180, 360); pl[1].alt = 1200; pl[1].rate = 1500;
+      pl[2].lat = la1 - 5 * uy / 110.57; pl[2].lon = lo1 - 5 * ux / (111.32 * cl); pl[2].track = fmod(rb + 90, 360); pl[2].alt = 1500; pl[2].rate = -700;
+      Aircraft cross[1] = { pl[2] }; st3.count = 1; render_frame(dc, t0 + 5, cross, 1, &st3); CHECK(runway_text(t0 + 5, txt, sizeof txt) == 0, "a plane crossing the approach does not make a runway look in use");
+      st3.count = 3; render_frame(dc, t0 + 5.1, pl, 3, &st3); runway_text(t0 + 5.1, txt, sizeof txt);
+      snprintf(want, sizeof want, "ARR %s", r->le); CHECK(strstr(txt, want) != NULL, "an arrival lined up with a runway names the end it is landing on");
+      snprintf(want, sizeof want, "DEP %s", r->he); CHECK(strstr(txt, want) != NULL, "a departure climbing out names the end it took off from");
+      CHECK(runway_text(t0 + 5.1 + 1300, txt, sizeof txt) == 0, "a runway counts as in use for twenty minutes, then it is forgotten");
+      render_frame(dc, t0 + 5.2, pl, 3, &st3); CHECK(grid_has("runway  ARR"), "the IN VIEW panel shows the runway line"); } }
   render_free(); cfg = save; return bad;
 #undef CHECK
 }

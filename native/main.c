@@ -19,6 +19,7 @@
 #include "names.h"
 #include "update.h"
 #include "route.h"
+#include "spotter.h"
 
 static FILE *logfile; static char logPath[MAX_PATH], exePath[MAX_PATH], exeDir[MAX_PATH];
 static char logPathCopy[MAX_PATH];
@@ -144,7 +145,10 @@ static void attach_to_desktop(void) {
 
 /* ---- tray, power, covered-desktop detection -------------------------------------------------------------------------- */
 #define WM_TRAY (WM_APP + 1)
-enum { ID_PAUSE = 1, ID_REFRESH, ID_LOCATION, ID_LOG, ID_STARTUP, ID_UPDATE, ID_UNINSTALL, ID_QUIT };
+enum { ID_PAUSE = 1, ID_REFRESH, ID_LOCATION, ID_LOG, ID_STARTUP, ID_UPDATE, ID_UNINSTALL, ID_QUIT, ID_PLACE_SAVE, ID_PLACE_FORGET, ID_SPOT_TODAY, ID_SPOT_FILE, ID_PLACE0 = 100, ID_THEME0 = 200 };   // saved place i is ID_PLACE0 + i
+#define WM_FW_THEME (WM_APP + 8)   // wParam = theme index: what a click in "Colour theme" does
+#define WM_FW_PLACE (WM_APP + 7)   // wParam = saved place index: what a click in "My places" does (also lets a test switch place without a menu)
+static volatile int forceReload, forceLayout, forceLook; static int spotterOn;   // forceLayout: the tray already changed the place in memory, so the reload cannot tell by comparing
 #define WM_TRAY_BALLOON (WM_APP + 2)
 static char balloonText[200]; static HWND trayWndG;
 static NOTIFYICONDATAA nid; static HICON trayIcon;
@@ -168,6 +172,34 @@ static void check_watch(void) {   // tell the user when a plane they asked about
     snprintf(msg, sizeof msg, "%s%s%s%s%s%s, %.0f km away%s", al ? al : "", al ? " " : "", tn ? tn : ac[i].type, ac[i].type[0] || tn ? " " : "", ac[i].flight[0] ? ac[i].flight : ac[i].hex, "", km, alt);
     logmsg("watch: %s", msg); tray_balloon(msg); break; }   // one notification per check, so a flock of matches does not bury the screen
 }
+static double km_from_home(double lat, double lon) { double d = lon - cfg.lon; if (d > 180) d -= 360; if (d < -180) d += 360; double dx = d * 111.32 * cos(cfg.lat * 3.14159265358979 / 180), dy = (lat - cfg.lat) * 110.57; return sqrt(dx * dx + dy * dy); }
+static void check_emergency(void) {   // a plane squawking 7700, 7600 or 7500 near you: one notification per plane and code per half hour
+  static Aircraft ac[MAX_AC]; AdsbStatus st; int n = adsb_snapshot(ac, MAX_AC, &st); if (!st.ok) return;
+  static struct { char hex[8], sq[6]; double at; } seen[32]; static int ns; double now = fw_now(), limit = cfg.radiusKm * 2.0 < 50 ? 50 : cfg.radiusKm * 2.0;
+  for (int i = 0; i < n; i++) {
+    if (!squawk_meaning(ac[i].squawk) || ac[i].ground) continue; double km = km_from_home(ac[i].lat, ac[i].lon); if (km > limit) continue;
+    int known = 0; for (int k = 0; k < ns; k++) if (!strcmp(seen[k].hex, ac[i].hex) && !strcmp(seen[k].sq, ac[i].squawk) && now - seen[k].at < 1800) { known = 1; break; } if (known) continue;
+    int slot = ns < 32 ? ns++ : 0; if (ns == 32) { double oldest = 1e18; for (int k = 0; k < 32; k++) if (seen[k].at < oldest) { oldest = seen[k].at; slot = k; } }
+    snprintf(seen[slot].hex, sizeof seen[slot].hex, "%s", ac[i].hex); snprintf(seen[slot].sq, sizeof seen[slot].sq, "%s", ac[i].squawk); seen[slot].at = now;
+    char msg[250]; emergency_text(ac[i].flight, ac[i].hex, ac[i].type, ac[i].squawk, km, ac[i].hasAlt, ac[i].alt, msg, sizeof msg);
+    logmsg("emergency squawk: %s", msg); tray_balloon(msg); break; }
+}
+static void spotter_tick(void) {   // feed new data to the daily list, and write it out every five minutes
+  static int lastSeq = -1; static double lastFlush; if (!spotterOn) return;
+  static Aircraft ac[MAX_AC]; AdsbStatus st; int n = adsb_snapshot(ac, MAX_AC, &st); double now = fw_now();
+  if (st.ok && st.seq != lastSeq) { lastSeq = st.seq; spotter_feed(ac, n); }
+  if (now - lastFlush > 300) { lastFlush = now; spotter_flush(); }
+}
+static void spotter_sync(void) {   // follow the setting and the place
+  if (cfg.spotter && !spotterOn) { spotter_init(exeDir); spotterOn = 1; } else if (!cfg.spotter && spotterOn) { spotter_flush(); spotterOn = 0; }
+  if (spotterOn) spotter_set_home(cfg.lat, cfg.lon, cfg.radiusKm);
+}
+static void save_cfg_keep_attach(void) {   // the tray changes settings while the program runs: keep the ini's own "attach" (auto), not the strategy in use right now
+  int rt = cfg.attach; cfg.attach = (int)GetPrivateProfileIntA("flightwall", "attach", 7, iniPath); cfg_save(); cfg.attach = rt;
+}
+static void switch_place(int i) { if (i < 0 || i >= cfg.nPlaces) return; cfg_place_apply(i); save_cfg_keep_attach(); forceReload = forceLayout = 1; logmsg("switched to saved place %d: %s", i, cfg.place); }
+static void switch_theme(int i) { if (i < 0 || i >= render_theme_count()) return; snprintf(cfg.theme, sizeof cfg.theme, "%s", render_theme_key(i)); save_cfg_keep_attach(); forceReload = forceLook = 1; logmsg("theme: %s", cfg.theme); }
+static DWORD WINAPI message_thread(LPVOID p) { MessageBoxA(NULL, (char *)p, "FlightWall: today's sightings", MB_OK | MB_ICONINFORMATION); free(p); return 0; }   // its own thread: a message box must not freeze the wallpaper
 static DWORD WINAPI update_thread(LPVOID manual) {   // asks GitHub which release is newest: only when the user chose it, never in secret
   if (!manual) Sleep(30000);
   char tag[40] = "", url[200] = ""; int ok = update_latest(tag, sizeof tag, url, sizeof url); char m[240];
@@ -181,7 +213,16 @@ static DWORD WINAPI update_thread(LPVOID manual) {   // asks GitHub which releas
 static void tray_menu(HWND owner) {
   HMENU m = CreatePopupMenu();
   AppendMenuA(m, MF_STRING, ID_PAUSE, paused_manual ? "Resume" : "Pause (freeze the picture, stop using the internet)"); AppendMenuA(m, MF_STRING, ID_REFRESH, "Refresh now");
-  AppendMenuA(m, MF_SEPARATOR, 0, NULL); AppendMenuA(m, MF_STRING, ID_LOCATION, "Change location or look...");
+  AppendMenuA(m, MF_SEPARATOR, 0, NULL);
+  { HMENU pm = CreatePopupMenu(); int cur = cfg_place_current(); char lb[100];
+    for (int i = 0; i < cfg.nPlaces; i++) AppendMenuA(pm, MF_STRING | (i == cur ? MF_CHECKED : 0), ID_PLACE0 + i, cfg.places[i].name);
+    if (!cfg.nPlaces) AppendMenuA(pm, MF_STRING | MF_GRAYED, 0, "(none saved yet)");
+    AppendMenuA(pm, MF_SEPARATOR, 0, NULL); snprintf(lb, sizeof lb, cur >= 0 ? "Update saved place (%.40s)" : "Save this place (%.40s)", cfg.place);
+    AppendMenuA(pm, MF_STRING | (cur < 0 && cfg.nPlaces >= 8 ? MF_GRAYED : 0), ID_PLACE_SAVE, lb); if (cur >= 0) AppendMenuA(pm, MF_STRING, ID_PLACE_FORGET, "Forget this place");
+    AppendMenuA(m, MF_POPUP, (UINT_PTR)pm, "My places"); }
+  { HMENU sm = CreatePopupMenu(); AppendMenuA(sm, MF_STRING | (spotterOn ? 0 : MF_GRAYED), ID_SPOT_TODAY, "Today so far..."); AppendMenuA(sm, MF_STRING | (spotterOn ? 0 : MF_GRAYED), ID_SPOT_FILE, "Open the daily list"); if (!spotterOn) AppendMenuA(sm, MF_STRING | MF_GRAYED, 0, "(switched off in the settings)"); AppendMenuA(m, MF_POPUP, (UINT_PTR)sm, "Sightings"); }
+  { HMENU tm = CreatePopupMenu(); int n = render_theme_count(); for (int i = 0; i < n; i++) AppendMenuA(tm, MF_STRING, ID_THEME0 + i, render_theme_label(i)); CheckMenuRadioItem(tm, ID_THEME0, ID_THEME0 + n - 1, ID_THEME0 + render_theme_index(cfg.theme), MF_BYCOMMAND); AppendMenuA(m, MF_POPUP, (UINT_PTR)tm, "Colour theme"); }
+  AppendMenuA(m, MF_STRING, ID_LOCATION, "Change location or look...");
   AppendMenuA(m, MF_STRING | (fw_startup_installed() ? MF_CHECKED : 0), ID_STARTUP, "Start with Windows"); AppendMenuA(m, MF_STRING, ID_UPDATE, "Check for updates..."); AppendMenuA(m, MF_STRING, ID_LOG, "Open log");
   AppendMenuA(m, MF_SEPARATOR, 0, NULL); AppendMenuA(m, MF_STRING, ID_UNINSTALL, "Uninstall FlightWall..."); AppendMenuA(m, MF_STRING, ID_QUIT, "Quit (back to my normal wallpaper)");
   POINT pt; GetCursorPos(&pt); SetForegroundWindow(owner); int cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0, owner, NULL); DestroyMenu(m);
@@ -193,8 +234,14 @@ static void tray_menu(HWND owner) {
   else if (cmd == ID_UPDATE) { HANDLE t = CreateThread(NULL, 0, update_thread, (LPVOID)1, 0, NULL); if (t) CloseHandle(t); }
   else if (cmd == ID_UNINSTALL) { if (MessageBoxA(owner, "Remove FlightWall and its settings from this PC?", "FlightWall", MB_YESNO | MB_ICONQUESTION) == IDYES) { fw_uninstall(); PostQuitMessage(0); } }
   else if (cmd == ID_QUIT) PostQuitMessage(0);
+  else if (cmd >= ID_PLACE0 && cmd < ID_PLACE0 + 8) switch_place(cmd - ID_PLACE0);
+  else if (cmd >= ID_THEME0 && cmd < ID_THEME0 + 32) switch_theme(cmd - ID_THEME0);
+  else if (cmd == ID_PLACE_SAVE) { int i = cfg_place_save_current(); if (i >= 0) { save_cfg_keep_attach(); snprintf(balloonText, sizeof balloonText, "Saved %s. Switch places from the FlightWall icon: My places.", cfg.places[i].name); tray_balloon(balloonText); logmsg("saved place %d: %s", i, cfg.places[i].name); } }
+  else if (cmd == ID_PLACE_FORGET) { int i = cfg_place_current(); if (i >= 0) { cfg_place_forget(i); save_cfg_keep_attach(); logmsg("forgot saved place"); } }
+  else if (cmd == ID_SPOT_TODAY) { spotter_flush(); char *t = malloc(900); if (t) { spotter_summary(t, 900); HANDLE th = CreateThread(NULL, 0, message_thread, t, 0, NULL); if (th) CloseHandle(th); else free(t); } }
+  else if (cmd == ID_SPOT_FILE) { spotter_flush(); char p[MAX_PATH]; snprintf(p, sizeof p, "%sspotter.txt", exeDir); if (GetFileAttributesA(p) == INVALID_FILE_ATTRIBUTES) MessageBoxA(owner, "Nothing has been written yet: the list starts once the first plane has been seen.", "FlightWall", MB_OK | MB_ICONINFORMATION); else ShellExecuteA(NULL, "open", p, NULL, exeDir, SW_SHOWNORMAL); }
 }
-static LRESULT CALLBACK trayproc(HWND h, UINT m, WPARAM w, LPARAM l) { if (m == WM_TRAY_BALLOON) { tray_balloon(balloonText); return 0; } if (m == WM_TRAY) { if (l == WM_RBUTTONUP || l == WM_LBUTTONUP) tray_menu(h); return 0; } if (m == WM_CLOSE) { PostQuitMessage(0); return 0; } return DefWindowProcA(h, m, w, l); }
+static LRESULT CALLBACK trayproc(HWND h, UINT m, WPARAM w, LPARAM l) { if (m == WM_FW_PLACE) { switch_place((int)w); return 0; } if (m == WM_FW_THEME) { switch_theme((int)w); return 0; } if (m == WM_TRAY_BALLOON) { tray_balloon(balloonText); return 0; } if (m == WM_TRAY) { if (l == WM_RBUTTONUP || l == WM_LBUTTONUP) tray_menu(h); return 0; } if (m == WM_CLOSE) { PostQuitMessage(0); return 0; } return DefWindowProcA(h, m, w, l); }
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
   switch (m) {
     case WM_PAINT: { PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps); BitBlt(dc, 0, 0, scrW, scrH, memdc, 0, 0, SRCCOPY); EndPaint(h, &ps); return 0; }
@@ -351,7 +398,7 @@ int main(int argc, char **argv) {
   HANDLE mutex = CreateMutexA(NULL, TRUE, "FlightWallWallpaper"); if (GetLastError() == ERROR_ALREADY_EXISTS) { logmsg("already running"); return 2; }
   HANDLE quitEv = CreateEventA(NULL, TRUE, FALSE, "FlightWallQuit");
   typedef BOOL (WINAPI *SetCtx)(HANDLE); SetCtx setctx = (SetCtx)GetProcAddress(GetModuleHandleA("user32.dll"), "SetProcessDpiAwarenessContext"); if (setctx) setctx((HANDLE)-4); else SetProcessDPIAware();
-  int monX, monY, MW, MH; pick_monitor(&monX, &monY, &MW, &MH); g_monX = monX; g_monY = monY; logmsg("start: monitor %dx%d at (%d,%d)", MW, MH, monX, monY);
+  int monX, monY, MW, MH; pick_monitor(&monX, &monY, &MW, &MH); g_monX = monX; g_monY = monY; logmsg("start: monitor %dx%d at (%d,%d)", MW, MH, monX, monY); spotter_sync();
   WNDCLASSA wc = { 0 }; wc.lpfnWndProc = wndproc; wc.hInstance = GetModuleHandleA(NULL); wc.lpszClassName = "FlightWallWallpaper"; wc.hIcon = LoadIconA(wc.hInstance, MAKEINTRESOURCEA(1)); RegisterClassA(&wc);
   hwnd = CreateWindowExA(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, wc.lpszClassName, "FlightWall", WS_POPUP, monX, monY, MW, MH, NULL, NULL, wc.hInstance, NULL);
   create_dib(MW, MH); apply_layout();
@@ -366,7 +413,7 @@ int main(int argc, char **argv) {
   SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, NULL, on_window_event, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
   SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, NULL, on_window_event, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
 
-  battNow = cfg.batterySaver && on_battery(); DWORD baseMs = base_ms(), frameMs = baseMs, lastWatch = 0, lastBatt = 0, lastOccl = 0, lastIni = 0, visibleSince = 0, recheckAt = 0; int paused = 0, attachVerified = 0, attachTry = 0; double ema = 0;
+  battNow = cfg.batterySaver && on_battery(); DWORD baseMs = base_ms(), frameMs = baseMs, lastWatch = 0, lastSpot = 0, lastBatt = 0, lastOccl = 0, lastIni = 0, visibleSince = 0, recheckAt = 0; int paused = 0, attachVerified = 0, attachTry = 0; double ema = 0;
   for (;;) {
     DWORD r = MsgWaitForMultipleObjects(1, &quitEv, FALSE, paused ? 200 : frameMs, QS_ALLINPUT); if (r == WAIT_OBJECT_0) break;
     pump(); if (quitRequested) break; DWORD now = GetTickCount();
@@ -374,14 +421,16 @@ int main(int argc, char **argv) {
       HWND pm = FindWindowA("Progman", NULL); if (!pm || !FindWindowExA(pm, NULL, "SHELLDLL_DefView", NULL)) { lastOccl = now; continue; }
       logmsg("desktop window gone: recreating"); recreate_window(); lastOccl = now; attachVerified = 0; attachTry = 0; visibleSince = 0; continue; }
     if (now - lastIni > 2000) { lastIni = now;
-      if (cfg_changed()) { FwConfig old = cfg; int keep = cfg.attach; cfg_load(); logmsg("settings changed"); autoAttach = cfg.attach == 7; cfg.attach = autoAttach ? keep : cfg.attach;
-        if (old.lat != cfg.lat || old.lon != cfg.lon || old.radiusKm != cfg.radiusKm || old.fontPx != cfg.fontPx || strcmp(old.theme, cfg.theme)) apply_layout();
+      if (cfg_changed() || forceReload) { forceReload = 0; int relayout = forceLayout, relook = forceLook; forceLayout = forceLook = 0; FwConfig old = cfg; int keep = cfg.attach; cfg_load(); logmsg("settings changed"); spotter_sync(); autoAttach = cfg.attach == 7; cfg.attach = autoAttach ? keep : cfg.attach;
+        if (relayout || old.lat != cfg.lat || old.lon != cfg.lon || old.radiusKm != cfg.radiusKm || old.fontPx != cfg.fontPx) apply_layout();
+        else if (relook || strcmp(old.theme, cfg.theme)) { render_setup(memdc, scrW, scrH); logmsg("look changed: theme %s (the data feed is left alone)", cfg.theme); }   // a new theme only repaints: no new request to the plane service
         sync_routes(); battNow = cfg.batterySaver && on_battery(); baseMs = base_ms(); frameMs = baseMs; render_invalidate(); redraw(); }
       if (autoAttach && icons_hidden() != lastHidden) { lastHidden = !lastHidden; cfg.attach = lastHidden ? 5 : 7; logmsg("desktop icons are now %s: re-attaching with strategy %d", lastHidden ? "hidden" : "shown", cfg.attach);
         recreate_window(); attachVerified = 0; attachTry = 0; visibleSince = 0; } }
     if (wakeCheck || now - lastOccl > (paused ? 200 : 500)) { wakeCheck = 0; lastOccl = now; int p = paused_lock || paused_display || paused_manual || desktop_covered(); if (p != paused) { paused = p; route_set_paused(paused); adsb_set_paused(paused && !(cfg.watch[0] && !paused_lock && !paused_display && !paused_manual)); if (paused) logmsg("paused (%s)", paused_lock ? "session locked" : paused_display ? "display off" : paused_manual ? "paused from the tray menu" : coverWhy[0] ? coverWhy : "full-screen app"); else { DWORD lag = wakeAt ? GetTickCount() - wakeAt : 0; logmsg("resumed (%lu ms after Windows reported the change)", (unsigned long)lag); wakeAt = 0; render_invalidate(); } } }
     if (now - lastBatt > 5000) { lastBatt = now; int nb = cfg.batterySaver && on_battery(); if (nb != battNow) { battNow = nb; baseMs = base_ms(); frameMs = baseMs; logmsg(nb ? "on battery: drawing at most 4 frames a second" : "on mains power: back to %d frames a second", cfg.fps); } }
     if (cfg.watch[0] && now - lastWatch > 3000) { lastWatch = now; check_watch(); }
+    if (now - lastSpot > 3000) { lastSpot = now; if (!paused) { if (cfg.emergency) check_emergency(); } spotter_tick(); }
     if (displayChanged) { displayChanged = 0; int mx, my, w, h; pick_monitor(&mx, &my, &w, &h);
       if (mx != g_monX || my != g_monY || w != scrW || h != scrH) { g_monX = mx; g_monY = my; create_dib(w, h); POINT org = { mx, my }; HWND par = GetParent(hwnd); if (par) ScreenToClient(par, &org);
         SetWindowPos(hwnd, NULL, org.x, org.y, w, h, SWP_NOZORDER | SWP_NOACTIVATE); apply_layout(); redraw(); } }
@@ -398,5 +447,6 @@ int main(int argc, char **argv) {
         if (next < 0) { attachVerified = 1; attachTry = 0; logmsg("no strategy verified; back to the default, will re-check in 5 minutes"); recheckAt = now + 300000; cfg.attach = lastHidden ? 5 : 7; recreate_window(); }
         else { logmsg("not visible with strategy %d; trying %d", cfg.attach, next); cfg.attach = next; recreate_window(); visibleSince = now; } } }
   }
+  if (spotterOn) spotter_flush();
   adsb_stop(); route_stop(); tray_remove(); render_free(); logmsg("quit"); if (mutex) CloseHandle(mutex); return 0;
 }

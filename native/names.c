@@ -1,5 +1,6 @@
 #include "names.h"
 #include <string.h>
+#include <stdio.h>
 #include <ctype.h>
 /* Written by hand from the public ICAO designators (these are facts, not anyone's database), so there is no data licence to carry.
  * Only common ones are here; anything else falls back to the code itself. Kept sorted by nothing in particular, searched linearly:
@@ -74,4 +75,17 @@ int watch_matches(const char *list, const char *flight, const char *type, const 
     if (hex && !_stricmp(hex, tok)) return 1;                      // one particular airframe
   }
   return 0;
+}
+const char *squawk_meaning(const char *sq) {   // the three codes a pilot sets to tell air traffic control something is wrong
+  if (!sq) return NULL;
+  if (!strcmp(sq, "7700")) return "emergency"; if (!strcmp(sq, "7600")) return "radio failure"; if (!strcmp(sq, "7500")) return "hijack code";
+  return NULL;
+}
+int emergency_text(const char *flight, const char *hex, const char *type, const char *squawk, double km, int hasAlt, double altFt, char *out, size_t n) {
+  out[0] = 0; const char *what = squawk_meaning(squawk); if (!what) return 0;
+  const char *al = airline_name(flight), *tn = type_name(type); char who[100], alt[24] = "";
+  snprintf(who, sizeof who, "%s", flight && flight[0] ? flight : hex);
+  if (al || tn) { size_t L = strlen(who); snprintf(who + L, sizeof who - L, " (%s%s%s)", al ? al : "", al && tn ? " " : "", tn ? tn : ""); }
+  if (hasAlt) snprintf(alt, sizeof alt, ", %d ft", (int)(altFt + 0.5));
+  snprintf(out, n, "%s is squawking %s (%s), %.0f km away%s. The code is sometimes set by mistake.", who, squawk, what, km, alt); return 1;
 }
