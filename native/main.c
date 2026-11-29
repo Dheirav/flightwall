@@ -39,6 +39,7 @@ static void create_dib(int W, int H) {
 static int cursor_on_desktop(POINT pt);
 static int testCursor;   // --cursor x,y in a headless picture: pretend the mouse is there
 static double animOffset;   // test hook: shifts the animation clock
+static int seqN, seqCurX = -1, seqCurY = -1, curEndX = -1, curEndY = -1; static double seqStep = 0.2;   // test hooks: a run of numbered pictures, with a gliding cursor
 static double drawMs; static int drawFrames;   // for the once-a-minute log line
 static void redraw(void) {
   static Aircraft ac[MAX_AC]; AdsbStatus st; int n = adsb_snapshot(ac, MAX_AC, &st);
@@ -286,6 +287,9 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--theme") && i + 1 < argc) { strncpy(cfg.theme, argv[++i], sizeof cfg.theme - 1); }
     else if (!strcmp(argv[i], "--font") && i + 1 < argc) cfg.fontPx = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--t") && i + 1 < argc) animOffset = atof(argv[++i]);
+    else if (!strcmp(argv[i], "--seq") && i + 1 < argc) seqN = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "--step") && i + 1 < argc) seqStep = atof(argv[++i]);
+    else if (!strcmp(argv[i], "--cursor-end") && i + 1 < argc) { sscanf(argv[++i], "%d,%d", &curEndX, &curEndY); }
     else if (!strcmp(argv[i], "--bench") && i + 1 < argc) benchN = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--wizard")) wizardMode = 0;
     else if (!strcmp(argv[i], "--reconfigure")) wizardMode = 1;
@@ -293,7 +297,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--autoclose") && i + 1 < argc) autoClose = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--updatecheck") && i + 1 < argc) { char tag[40] = "", url[200] = ""; int ok = update_latest(tag, sizeof tag, url, sizeof url); FILE *f = fopen(argv[++i], "w"); if (f) { fprintf(f, "ok=%d tag=%s newer_than_%s=%d url=%s\n", ok, tag, FW_VERSION, ok && version_newer(tag, FW_VERSION), url); fclose(f); } return ok ? 0 : 1; }
     else if (!strcmp(argv[i], "--routes")) routesForced = 1;
-    else if (!strcmp(argv[i], "--cursor") && i + 1 < argc) { int cx = -1, cy = -1; sscanf(argv[++i], "%d,%d", &cx, &cy); render_set_cursor(cx, cy); testCursor = 1; }
+    else if (!strcmp(argv[i], "--cursor") && i + 1 < argc) { int cx = -1, cy = -1; sscanf(argv[++i], "%d,%d", &cx, &cy); render_set_cursor(cx, cy); seqCurX = cx; seqCurY = cy; testCursor = 1; }
     else if (!strcmp(argv[i], "--offscreen")) fw_wizard_offscreen = 1;
     else if (!strcmp(argv[i], "--selftest") && i + 1 < argc) return fw_selftest(argv[++i]);
     else if (!strcmp(argv[i], "--run")) doRun = 1;
@@ -327,6 +331,13 @@ int main(int argc, char **argv) {
           for (int y = t; y < b; y++) for (int x = l; x < r; x++) pixels[(size_t)y * W + x] |= 0xff000000u; if (r > l && b > t) px += (long)(r - l) * (b - t); } }
       double ms = (fw_now() - t0) * 1000 / benchN; char out[MAX_PATH]; snprintf(out, sizeof out, "%s.txt", frameOut); FILE *bf = fopen(out, "w");
       if (bf) { fprintf(bf, "frames=%d\nms_per_frame=%.3f\navg_dirty_rects=%.1f\navg_dirty_pixels=%ld of %d\ncpu_at_8fps_percent=%.2f\ncpu_at_15fps_percent=%.2f\n", benchN, ms, (double)rects / benchN, px / benchN, W * H, ms * 8 / 10.0, ms * 15 / 10.0); fclose(bf); } }
+    if (seqN > 0) { // a run of numbered pictures (frameOut-000.bmp, ...) from this one process; the cursor glides from --cursor to --cursor-end, then stays
+      double t0 = fw_now() + animOffset; int sx = -1, sy = -1; { /* start comes from --cursor */ sx = seqCurX; sy = seqCurY; } int okAll = 1;
+      for (int f = 0; f < seqN; f++) { if (curEndX >= 0 && sx >= 0) { double u = seqN > 1 ? (double)f / ((seqN - 1) * 0.45) : 1; if (u > 1) u = 1;   // arrives after about half the run and stays, so the hover card has time on screen
+           render_set_cursor((int)(sx + (curEndX - sx) * u), (int)(sy + (curEndY - sy) * u)); }
+        render_frame(memdc, t0 + f * seqStep, ac, n, &st); GdiFlush(); for (size_t i = 0, N = (size_t)W * H; i < N; i++) pixels[i] |= 0xff000000u;
+        char name[MAX_PATH]; snprintf(name, sizeof name, "%s-%03d.bmp", frameOut, f); okAll &= write_bmp(name); }
+      return okAll ? 0 : 1; }
     render_frame(memdc, fw_now() + animOffset, ac, n, &st); GdiFlush(); for (size_t i = 0, N = (size_t)W * H; i < N; i++) pixels[i] |= 0xff000000u;
     int ok = write_bmp(frameOut); logmsg("frame %s: %d aircraft, %dx%d, written=%d", frameOut, n, W, H, ok); return ok ? 0 : 1; }
 

@@ -4,13 +4,13 @@ A live map of the planes over your city, drawn in text, running as your Windows 
 
 ![FlightWall over Chennai](docs/demo.gif)
 
-The animation above is the real renderer fed with live data, one frame every fifth of a second.
+The animation above is the real renderer fed with live data (Chennai, radius 70 km), one frame every fifth of a second, with the mouse gliding onto a plane's name.
 
 Planes are arrows coloured by height, with their callsign, type, altitude and speed. A radar sweep makes each plane glow as it
 passes, dots run ahead of every plane to show where it is going, and the nearest one is picked out and written out in full
 ("IndiGo A321neo", and with routes on, "Singapore to Chennai" under it; other planes get a short "MAA>KUL"). The airport nearest the centre is drawn with its runways, and low planes close to it are tagged ARR or DEP.
 A flight list runs down the right-hand side on wide screens (nearest first: callsign, airline, aircraft, height, speed, distance, and the route
-when routes are on). Point the mouse at a plane on the map, or at a row of the list, and that plane gets its full card: airline and aircraft
+when routes are on). Point the mouse at a plane on the map, at its name, or at a row of the list, and that plane gets its full card: airline and aircraft
 written out, cities if routes are on, and its row lights up. The mouse only counts while it is over the bare desktop, because the wallpaper
 sits behind your windows and lets clicks pass through, so it cannot receive mouse events itself and reads the pointer position instead.
 Nothing important depends on it: touch and keyboard users get everything except the hover card.
@@ -64,6 +64,7 @@ The map data is already generated into `native/worlddata.c`. To refresh it: `too
 Useful command-line switches, handy when changing the look without opening a window:
 
     FlightWall.exe --frame out.bmp --lat 13.08 --lon 80.27 --radius 25 --size 1920x1080   # one picture, no window
+    FlightWall.exe --frame out --seq 40 --step 0.2 --cursor 1050,420 --cursor-end 1470,172 --fixture planes.json   # numbered pictures (how demo.gif is made)
     FlightWall.exe --frame out.bmp --bench 240                                            # how long a frame takes
     FlightWall.exe --install --startup --startmenu                                        # silent install using flightwall.ini next to it
     FlightWall.exe --uninstall

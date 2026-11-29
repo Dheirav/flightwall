@@ -60,7 +60,7 @@ It happened once (a Trojan-category quarantine on a friend's PC), while a Defend
 - Optional notifications when a callsign start or aircraft type you list appears (for example IGO, B744).
 - Optional check for new versions (asks GitHub; off unless you tick it, also in the tray menu).
 - The city search covers every place of 15,000 people or more.
-- A flight list on the right of wide screens (turn it off in the settings), and hovering a plane or a list row shows its full details. Hover only works while the mouse is over the bare desktop.
+- A flight list on the right of wide screens (turn it off in the settings), and hovering a plane, its name or a list row shows its full details. Hover only works while the mouse is over the bare desktop.
 - Optional routes (where each plane came from and is going), off by default.
 
 ## What it shows

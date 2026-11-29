@@ -33,7 +33,8 @@ static char *pch; static uint32_t *pcol;                               // what i
 static int *seaIdx, nsea, queryNm, fullNext = 1;
 // The airport shown in close-up (the one nearest the centre that we have runways for), and where that close-up sits on screen.
 static int boardOn, boardX, hoverPx = -1, hoverPy = -1, lastHoverAc = -1;   // the flight board down the right side, and the mouse
-typedef struct { char hex[8]; int x, y, w, h; } LabelRect; static LabelRect labRect[MAX_AC]; static int nLabRect;   // where each plane's text went last frame, so the mouse can pick a plane by its name too
+typedef struct { char hex[8]; int x, y, w, h, ox, oy; } LabelRect; static LabelRect labRect[MAX_AC]; static int nLabRect;   // ox, oy: where the text sits relative to its plane
+static LabelRect holdRect; static int holdOn; static char lastHoverHex[8];   // the spot where a hovered plane's short label was: its grown label may jump to the other side of the plane, and the mouse must not lose it then   // where each plane's text went last frame, so the mouse can pick a plane by its name too
 static int focusAp = -1, nfr; static const WorldRunway *fr[10];   // the airport nearest the centre, drawn on the map itself
 static RECT dirty[700]; static int ndirty;
 typedef struct { int x, y; char text[8]; int major; } Stat; static Stat *apList; static int napList;
@@ -270,9 +271,18 @@ void render_frame(HDC dc, double now, const Aircraft *ac, int n, const AdsbStatu
   int bx = cols - 38, by = 2, bwid = 36, bcap = rows - 15, nrow = (bcap - by - 1) / 2, bbot = by + 1 + 2 * 4;   // the board sits above the IN VIEW box; two lines per flight
   if (hcx >= 0 && !(boardOn && hcx >= bx && hcx < bx + bwid && hcy >= by)) { double best = 1e9;
     for (int k = 0; k < nq; k++) { int dx = q[k].x - hcx, dy = q[k].y - hcy; if (abs(dx) <= 2 && abs(dy) <= 1) { double d = dx * dx + 4.0 * dy * dy; if (d < best) { best = d; hoverK = k; } } } 
+    const LabelRect *via = NULL;
+    if (hoverK < 0 && lastHoverHex[0]) for (int k = 0; k < nq && hoverK < 0; k++) if (!strncmp(ac[q[k].i].hex, lastHoverHex, 8)) {   // the plane already under the mouse keeps it while the mouse is still on its name, or on the spot its short name had: two labels fighting for one spot must not trade the hover back and forth
+      for (int r = 0; r < nLabRect; r++) { const LabelRect *lr = &labRect[r]; if (!strncmp(lr->hex, lastHoverHex, 8) && hcx >= lr->x && hcx < lr->x + lr->w && hcy >= lr->y && hcy < lr->y + lr->h) { hoverK = k; break; } }
+      if (hoverK < 0 && holdOn && !strncmp(holdRect.hex, lastHoverHex, 8)) { int x = q[k].x + holdRect.ox, y = q[k].y + holdRect.oy; if (hcx >= x && hcx < x + holdRect.w && hcy >= y && hcy < y + holdRect.h) hoverK = k; } }
     if (hoverK < 0) for (int r = 0; r < nLabRect && hoverK < 0; r++) { const LabelRect *lr = &labRect[r];   // not on a plane: on its name? (the text from the last frame, which has hardly moved)
       if (hcx < lr->x || hcx >= lr->x + lr->w || hcy < lr->y || hcy >= lr->y + lr->h) continue;
-      for (int k = 0; k < nq; k++) if (!strncmp(ac[q[k].i].hex, lr->hex, 8)) { hoverK = k; break; } } }
+      for (int k = 0; k < nq; k++) if (!strncmp(ac[q[k].i].hex, lr->hex, 8)) { hoverK = k; via = lr; break; } }
+    if (hoverK >= 0 && via && strncmp(ac[q[hoverK].i].hex, lastHoverHex, 8)) { holdRect = *via; holdOn = 1; }   // a new hover that began on a label: remember that label's spot
+    else if (hoverK >= 0 && !via && strncmp(ac[q[hoverK].i].hex, holdRect.hex, 8)) holdOn = 0;
+  }
+  if (hoverK < 0) holdOn = 0;
+  if (hoverK >= 0) memcpy(lastHoverHex, ac[q[hoverK].i].hex, 8); else lastHoverHex[0] = 0;
   if (boardOn && nrow > 0) {
     int shown = nq < nrow ? nq : nrow; { int used = shown < 4 ? 4 : shown; if (used > nrow) used = nrow; bbot = by + 1 + 2 * used; }   // the box is as tall as its flights (at least four), so a quiet sky is not a tall empty frame
     char ln[96]; snprintf(ln, sizeof ln, "+-- FLIGHTS (%d) ", nq); while ((int)strlen(ln) < bwid - 1) strcat(ln, "-"); strcat(ln, "+"); put_text(bx, by, ln, T->hud);
@@ -352,7 +362,7 @@ void render_frame(HDC dc, double now, const Aircraft *ac, int n, const AdsbStatu
     int n1 = (int)strlen(l1), n2 = (int)strlen(l2), n3 = (int)strlen(l3), w = n1 > n2 ? n1 : n2, cx2 = q[k].x, cy2 = q[k].y; if (n3 > w) w = n3; int lines = 1 + (n2 > 0) + (n3 > 0);
     struct { int x, y; } tries[] = { { cx2 + 2, cy2 }, { cx2 - 1 - w, cy2 }, { cx2 - w / 2, cy2 - 1 - lines }, { cx2 - w / 2, cy2 + 2 }, { cx2 + 2, cy2 - 1 }, { cx2 - 1 - w, cy2 - 1 } };
     for (int t = 0; t < 6; t++) { int x = tries[t].x, y = tries[t].y; if (!free_span(x, y, n1) || (n2 && !free_span(x, y + 1, n2)) || (n3 && !free_span(x, y + 2, n3))) continue;
-      if (nLabRect < MAX_AC) { LabelRect *lr = &labRect[nLabRect++]; memcpy(lr->hex, a->hex, 8); lr->x = x; lr->y = y; lr->w = w; lr->h = lines; }
+      if (nLabRect < MAX_AC) { LabelRect *lr = &labRect[nLabRect++]; memcpy(lr->hex, a->hex, 8); lr->x = x; lr->y = y; lr->w = w; lr->h = lines; lr->ox = x - q[k].x; lr->oy = y - q[k].y; }
       put_text(x, y, l1, col); if (n2) put_text(x, y + 1, l2, mixc(T->hud, T->hot, 0.6 * ping)); if (n3) put_text(x, y + 2, l3, mixc(T->hud, T->hot, 0.4 * ping)); break; } }
 
   flush(dc);
@@ -399,7 +409,15 @@ int render_selftest(HDC dc, FILE *out) {
       for (int r = 0; r < ns && tried < 12; r++) { tried++; render_set_cursor((snap[r].x + snap[r].w - 1) * cw + cw / 2, snap[r].y * ch + ch / 2); render_frame(dc, t1 + 4, many, 40, &st2);
         int h = render_hover_aircraft(); if (h >= 0 && !strncmp(many[h].hex, snap[r].hex, 8)) byName++; }
       render_set_cursor(-1, -1); render_frame(dc, t1 + 4, many, 40, &st2);
-      CHECK(ns > 0 && byName >= 1, "the mouse on a plane's name picks that plane"); }
+      CHECK(ns > 0 && byName >= 1, "the mouse on a plane's name picks that plane");
+      { // the pick must not flip back and forth while the mouse is still: two labels fighting for one spot used to hand the hover to each other every frame
+        int flicker = 0, tested = 0;
+        for (int r = 0; r < ns && r < 24; r++) { render_set_cursor(-1, -1); render_frame(dc, t1 + 4, many, 40, &st2); int prev = -2, changes = 0;
+          render_set_cursor((snap[r].x + snap[r].w / 2) * cw + cw / 2, snap[r].y * ch + ch / 2);   // the middle of the name
+          for (int f = 0; f < 8; f++) { render_frame(dc, t1 + 4 + f * 0.12, many, 40, &st2); int h = render_hover_aircraft(); if (f > 0 && h != prev) changes++; prev = h; }
+          tested++; if (changes >= 2) flicker++; }
+        render_set_cursor(-1, -1); render_frame(dc, t1 + 4, many, 40, &st2);
+        CHECK(tested >= 1 && flicker == 0, "a hovered plane does not flip back and forth while the mouse is still (its label may move to the other side)"); } }
   }
   render_free(); cfg = save; return bad;
 #undef CHECK
