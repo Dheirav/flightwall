@@ -9,6 +9,7 @@
 #include "update.h"
 #include "route.h"
 #include "spotter.h"
+#include "install.h"
 /* The checks that have caught real bugs here (an empty sky read as a failed reply, the 180 degree line, settings out of range) plus
  * the small lookups. `FlightWall.exe --selftest out.txt` writes one line per check and exits 0 only if all passed; the automatic
  * build runs it on a Windows machine on every push. */
@@ -61,6 +62,16 @@ int fw_selftest(const char *outPath) {
   { int n = render_theme_count(), unique = 1, named = 1; for (int i = 0; i < n; i++) { if (!render_theme_key(i)[0] || !render_theme_label(i)[0]) named = 0; for (int k = 0; k < i; k++) if (!strcmp(render_theme_key(i), render_theme_key(k))) unique = 0; }
     CHECK(n >= 9 && unique && named && !render_theme_key(-1)[0] && !render_theme_label(n)[0], "every theme has a stored name and a readable name, none repeated, and out-of-range asks give nothing");
     CHECK(render_theme_index("paper") == 5 && render_theme_index("PAPER") == 5 && render_theme_index("nonsense") == 0 && render_theme_index(NULL) == 0, "a stored theme name finds its place in the list, and an unknown one means the default"); }
+  { // the installer: a copied file loses the internet mark, and "did it start?" can tell a running wallpaper from none
+    char f[MAX_PATH]; GetTempPathA(sizeof f, f); strcat(f, "fw-motw-test.bin"); char ads[MAX_PATH + 24]; snprintf(ads, sizeof ads, "%s:Zone.Identifier", f);
+    HANDLE h = CreateFileA(f, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL); if (h != INVALID_HANDLE_VALUE) { DWORD w; WriteFile(h, "x", 1, &w, NULL); CloseHandle(h); }
+    h = CreateFileA(ads, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL); int had = 0; if (h != INVALID_HANDLE_VALUE) { DWORD w; WriteFile(h, "[ZoneTransfer]\r\nZoneId=3\r\n", 26, &w, NULL); CloseHandle(h); had = GetFileAttributesA(ads) != INVALID_FILE_ATTRIBUTES; }
+    CHECK(had, "(set-up) a test file can be given the internet mark"); fw_unblock_file(f);
+    CHECK(GetFileAttributesA(ads) == INVALID_FILE_ATTRIBUTES && GetFileAttributesA(f) != INVALID_FILE_ATTRIBUTES, "unblocking removes the internet mark and leaves the file itself alone"); DeleteFileA(f);
+    CHECK(!fw_wait_for_window("FlightWallNoSuchWindow", 300), "waiting for a window that never appears gives up and says so");
+    WNDCLASSA wc = { 0 }; wc.lpfnWndProc = DefWindowProcA; wc.hInstance = GetModuleHandleA(NULL); wc.lpszClassName = "FlightWallSelfTestWin"; RegisterClassA(&wc);
+    HWND w2 = CreateWindowExA(0, wc.lpszClassName, "", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, wc.hInstance, NULL);
+    CHECK(w2 && fw_wait_for_window("FlightWallSelfTestWin", 1000), "a window that exists is found at once"); if (w2) DestroyWindow(w2); }
   { // saved places and the new settings, through a real file
     char keep[MAX_PATH], ini[MAX_PATH]; strcpy(keep, iniPath); GetTempPathA(sizeof ini, ini); strcat(ini, "fw-places-test.ini"); DeleteFileA(ini); strcpy(iniPath, ini);
     cfg_defaults(); CHECK(cfg.emergency == 1 && cfg.spotter == 1, "emergency alerts and the daily list are on unless switched off");

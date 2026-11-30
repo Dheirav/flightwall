@@ -26,6 +26,10 @@ static char logPathCopy[MAX_PATH];
 static void logmsg(const char *fmt, ...) { if (!logfile) return; if (ftell(logfile) > 512 * 1024) { FILE *nf = freopen(logPathCopy, "w", logfile); if (!nf) { logfile = NULL; return; } }   // keeps the log from growing for ever on a PC that is never restarted
   SYSTEMTIME t; GetLocalTime(&t); fprintf(logfile, "%02d:%02d:%02d ", t.wHour, t.wMinute, t.wSecond); va_list ap; va_start(ap, fmt); vfprintf(logfile, fmt, ap); va_end(ap); fputc('\n', logfile); fflush(logfile); }
 
+static LONG WINAPI crash_filter(EXCEPTION_POINTERS *e) {   // if it ever dies on someone else's PC, the log says where (module offset: look it up in the build with objdump)
+  logmsg("CRASH: exception %08lx at %p (program starts at %p, offset 0x%llx)", (unsigned long)e->ExceptionRecord->ExceptionCode, e->ExceptionRecord->ExceptionAddress, (void *)GetModuleHandleA(NULL), (unsigned long long)((char *)e->ExceptionRecord->ExceptionAddress - (char *)GetModuleHandleA(NULL)));
+  return EXCEPTION_EXECUTE_HANDLER; }
+static void os_version_text(char *out, size_t n) { typedef LONG (WINAPI *Rtl)(OSVERSIONINFOW *); Rtl f = (Rtl)GetProcAddress(GetModuleHandleA("ntdll.dll"), "RtlGetVersion"); OSVERSIONINFOW v = { sizeof v }; if (f && f(&v) == 0) snprintf(out, n, "Windows %lu.%lu build %lu", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber); else snprintf(out, n, "Windows (version unknown)"); }
 static HWND hwnd, hostParent; static int g_monX, g_monY, scrW, scrH; static HBITMAP dib; static HDC memdc; static uint32_t *pixels;
 static volatile int paused_lock, paused_display, paused_manual, displayChanged, quitRequested;
 
@@ -68,6 +72,16 @@ static HWND workerw_result;
 // With desktop icons switched off there is no icon layer to sit behind (the shell view is not drawn at all), so the window must sit
 // at the bottom of the screen instead. This is what showed up on the developer's own PC.
 static int icons_hidden(void) { HWND pm = FindWindowA("Progman", NULL), dv = pm ? FindWindowExA(pm, NULL, "SHELLDLL_DefView", NULL) : NULL, lv = dv ? FindWindowExA(dv, NULL, "SysListView32", NULL) : NULL; return lv && !IsWindowVisible(lv); }
+// The shell view that holds the icon list: under Progman on a "raised" desktop (Windows 11 24H2 and later), under a WorkerW on older layouts.
+static HWND desktop_defview(void) {
+  HWND pm = FindWindowA("Progman", NULL), dv = pm ? FindWindowExA(pm, NULL, "SHELLDLL_DefView", NULL) : NULL; if (dv) return dv;
+  for (HWND w = FindWindowExA(NULL, NULL, "WorkerW", NULL); w; w = FindWindowExA(NULL, w, "WorkerW", NULL)) { dv = FindWindowExA(w, NULL, "SHELLDLL_DefView", NULL); if (dv) return dv; }
+  return NULL; }
+static int icons_hidden_any(void) { HWND dv = desktop_defview(), lv = dv ? FindWindowExA(dv, NULL, "SysListView32", NULL) : NULL; return lv && !IsWindowVisible(lv); }
+static int raised_desktop(void) { HWND pm = FindWindowA("Progman", NULL); return pm && (GetWindowLongA(pm, GWL_EXSTYLE) & 0x00200000L) != 0; }   // Windows 11 24H2+: the picture can only show while the icons are hidden (measured on build 26200)
+static void set_desktop_icons(int wantHidden) {   // the same switch as right-click, View, Show desktop icons; only when the state is not already the wanted one
+  HWND dv = desktop_defview(); if (!dv || icons_hidden_any() == wantHidden) return;
+  PostMessageA(dv, WM_COMMAND, 0x7402, 0); logmsg("desktop icons: asked Windows to %s them", wantHidden ? "hide" : "show"); }
 static BOOL CALLBACK find_workerw(HWND h, LPARAM lp) { (void)lp; if (FindWindowExA(h, NULL, "SHELLDLL_DefView", NULL)) { workerw_result = FindWindowExA(NULL, h, "WorkerW", NULL); return FALSE; } return TRUE; }
 static BOOL CALLBACK child_cb(HWND h, LPARAM lp) {
   (void)lp; char cls[64] = ""; GetClassNameA(h, cls, sizeof cls); RECT r; GetWindowRect(h, &r); LONG ex = GetWindowLongA(h, GWL_EXSTYLE);
@@ -94,7 +108,6 @@ static int screen_shows_us(void) {
   BitBlt(mdc, 0, 0, 2 * R, 2 * R, sdc, g_monX + x0, g_monY + y0, SRCCOPY | CAPTUREBLT); GdiFlush();
   int same = 0, total = 4 * R * R;
   for (int y = 0; y < 2 * R; y++) for (int x = 0; x < 2 * R; x++) if ((cap[y * 2 * R + x] & 0xffffff) == (pixels[(size_t)(y0 + y) * scrW + x0 + x] & 0xffffff)) same++;
-  DeleteObject(bm); DeleteDC(mdc); ReleaseDC(NULL, sdc);
   logmsg("screen check at (%d,%d): %d%% of the patch matches", cx, cy, same * 100 / total);
   if (same * 10 < total * 7) { // not showing: say what is there instead
     uint32_t a = cap[R * 2 * R + R] & 0xffffff, b = pixels[(size_t)cy * scrW + cx] & 0xffffff;
@@ -102,6 +115,7 @@ static int screen_shows_us(void) {
     for (int y = 0; y < 2 * R; y++) for (int x = 0; x < 2 * R; x++) { uint32_t c = pixels[(size_t)(y0 + y) * scrW + x0 + x]; orr += (c >> 16) & 255; og += (c >> 8) & 255; ob += c & 255; }
     int n = 4 * R * R; logmsg("  centre pixel on screen %06x, ours %06x; patch average on screen rgb(%ld,%ld,%ld), ours rgb(%ld,%ld,%ld)", a, b, sr / n, sg / n, sb / n, orr / n, og / n, ob / n);
     log_desktop_tree("picture not showing"); }
+  DeleteObject(bm); DeleteDC(mdc); ReleaseDC(NULL, sdc);   // freed last: `cap` points into this bitmap, and the "not showing" report above reads it (it used to be freed first, which crashed exactly when the picture was not visible)
   return same * 10 >= total * 7;
 }
 static int report_placement(HWND parent) {
@@ -116,7 +130,7 @@ static void detach_to_toplevel(void) {
   SetWindowLongA(hwnd, GWL_STYLE, (GetWindowLongA(hwnd, GWL_STYLE) & ~WS_CHILD) | WS_POPUP);
   SetWindowPos(hwnd, HWND_BOTTOM, g_monX, g_monY, scrW, scrH, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED); report_placement(NULL);
 }
-static const int ATTACH_ORDER[] = { 7, 1, 2, 3, 5, 9 };
+static const int ATTACH_ORDER[] = { 7, 1, 2, 3, 5, 9 };   // 8 (on top of the icons, a diagnostic) is left out on purpose: it shows the picture with icons switched on, but it takes every mouse click, so the icons and the desktop menu would stop working
 static void attach_to_desktop(void) {
   HWND progman = FindWindowA("Progman", NULL); DWORD_PTR res; SendMessageTimeoutA(progman, 0x052C, 0xD, 0x1, SMTO_NORMAL, 1000, &res);
   workerw_result = NULL; EnumWindows(find_workerw, 0);
@@ -127,10 +141,10 @@ static void attach_to_desktop(void) {
   else if (cfg.attach == 2 || cfg.attach == 3) { HWND wp = FindWindowExA(progman, NULL, "WorkerW", NULL);
     if (cfg.attach == 3) { SetWindowLongA(hwnd, GWL_EXSTYLE, GetWindowLongA(hwnd, GWL_EXSTYLE) | WS_EX_LAYERED); SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA); }
     SetParent(hwnd, wp ? wp : progman); logmsg("attach %d: child of Progman's WorkerW", cfg.attach); }
-  else if (cfg.attach == 7) { // Windows 11 24H2 and later: under the icon list, inside the shell view
+  else if (cfg.attach == 7 || cfg.attach == 8) { // Windows 11 24H2 and later: inside the shell view. 7 sits under the icon list; 8 (a diagnostic, from Life Clock) sits on top of it
     HWND defview = FindWindowExA(progman, NULL, "SHELLDLL_DefView", NULL); if (!defview) { logmsg("attach 7: no SHELLDLL_DefView"); return; }
     SetParent(hwnd, defview); hostParent = defview; POINT org = { g_monX, g_monY }; ScreenToClient(defview, &org);
-    SetWindowPos(hwnd, HWND_BOTTOM, org.x, org.y, scrW, scrH, SWP_NOACTIVATE | SWP_SHOWWINDOW); logmsg("attach 7: child of SHELLDLL_DefView");
+    SetWindowPos(hwnd, cfg.attach == 7 ? HWND_BOTTOM : HWND_TOP, org.x, org.y, scrW, scrH, SWP_NOACTIVATE | SWP_SHOWWINDOW); logmsg("attach %d: child of SHELLDLL_DefView", cfg.attach);
     if (!report_placement(defview)) detach_to_toplevel(); return; }
   else if (cfg.attach == 5 || cfg.attach == 9) { // a top-level window at the bottom of the screen. 5 also lets clicks fall through to the desktop beneath (right-click menu, selecting); 9 is the plain version
     SetWindowLongA(hwnd, GWL_STYLE, style);
@@ -145,10 +159,11 @@ static void attach_to_desktop(void) {
 
 /* ---- tray, power, covered-desktop detection -------------------------------------------------------------------------- */
 #define WM_TRAY (WM_APP + 1)
-enum { ID_PAUSE = 1, ID_REFRESH, ID_LOCATION, ID_LOG, ID_STARTUP, ID_UPDATE, ID_UNINSTALL, ID_QUIT, ID_PLACE_SAVE, ID_PLACE_FORGET, ID_SPOT_TODAY, ID_SPOT_FILE, ID_PLACE0 = 100, ID_THEME0 = 200 };   // saved place i is ID_PLACE0 + i
+enum { ID_PAUSE = 1, ID_REFRESH, ID_LOCATION, ID_LOG, ID_STARTUP, ID_UPDATE, ID_UNINSTALL, ID_QUIT, ID_PLACE_SAVE, ID_PLACE_FORGET, ID_SPOT_TODAY, ID_SPOT_FILE, ID_ICONS, ID_PLACE0 = 100, ID_THEME0 = 200 };   // saved place i is ID_PLACE0 + i
+#define WM_FW_ICONS (WM_APP + 9)   // wParam 1 = hide the desktop icons, 0 = show them (what the tray item does; also lets a test use it without a menu)
 #define WM_FW_THEME (WM_APP + 8)   // wParam = theme index: what a click in "Colour theme" does
 #define WM_FW_PLACE (WM_APP + 7)   // wParam = saved place index: what a click in "My places" does (also lets a test switch place without a menu)
-static volatile int forceReload, forceLayout, forceLook; static int spotterOn;   // forceLayout: the tray already changed the place in memory, so the reload cannot tell by comparing
+static volatile int forceReload, forceLayout, forceLook; static int spotterOn, iconHintPending; static int lockAttach;   // lockAttach (ini: attach_lock=1) is a diagnostic: stay with the chosen attachment method, no automatic switching or fallback   // forceLayout: the tray already changed the place in memory, so the reload cannot tell by comparing
 #define WM_TRAY_BALLOON (WM_APP + 2)
 static char balloonText[200]; static HWND trayWndG;
 static NOTIFYICONDATAA nid; static HICON trayIcon;
@@ -158,6 +173,10 @@ static void tray_remove(void) { Shell_NotifyIconA(NIM_DELETE, &nid); }
 static void tray_balloon(const char *text) {   // a Windows notification from the tray icon
   nid.uFlags |= NIF_INFO; nid.dwInfoFlags = NIIF_INFO; snprintf(nid.szInfoTitle, sizeof nid.szInfoTitle, "FlightWall"); snprintf(nid.szInfo, sizeof nid.szInfo, "%s", text); Shell_NotifyIconA(NIM_MODIFY, &nid); nid.uFlags &= ~NIF_INFO;
 }
+static void icon_hint(void) {   // on a raised desktop FlightWall cannot be seen while the icons show: say so, and let a click on the message fix it
+  if (!raised_desktop() || icons_hidden_any()) return; iconHintPending = 1;
+  tray_balloon("Your desktop icons are showing. On this version of Windows FlightWall can only appear while they are hidden. Click here to hide them, or use the FlightWall icon menu: Hide desktop icons.");
+  logmsg("hint: desktop icons are showing on a raised desktop; told the user how to hide them"); }
 static void check_watch(void) {   // tell the user when a plane they asked about shows up (once per aircraft per half hour)
   static Aircraft ac[MAX_AC]; AdsbStatus st; int n = adsb_snapshot(ac, MAX_AC, &st); if (!st.ok) return;
   static struct { char hex[8]; double at; } seen[64]; static int ns; double now = fw_now();
@@ -222,6 +241,7 @@ static void tray_menu(HWND owner) {
     AppendMenuA(m, MF_POPUP, (UINT_PTR)pm, "My places"); }
   { HMENU sm = CreatePopupMenu(); AppendMenuA(sm, MF_STRING | (spotterOn ? 0 : MF_GRAYED), ID_SPOT_TODAY, "Today so far..."); AppendMenuA(sm, MF_STRING | (spotterOn ? 0 : MF_GRAYED), ID_SPOT_FILE, "Open the daily list"); if (!spotterOn) AppendMenuA(sm, MF_STRING | MF_GRAYED, 0, "(switched off in the settings)"); AppendMenuA(m, MF_POPUP, (UINT_PTR)sm, "Sightings"); }
   { HMENU tm = CreatePopupMenu(); int n = render_theme_count(); for (int i = 0; i < n; i++) AppendMenuA(tm, MF_STRING, ID_THEME0 + i, render_theme_label(i)); CheckMenuRadioItem(tm, ID_THEME0, ID_THEME0 + n - 1, ID_THEME0 + render_theme_index(cfg.theme), MF_BYCOMMAND); AppendMenuA(m, MF_POPUP, (UINT_PTR)tm, "Colour theme"); }
+  AppendMenuA(m, MF_STRING | (icons_hidden_any() ? MF_CHECKED : 0), ID_ICONS, "Hide desktop icons (needed on recent Windows 11)");
   AppendMenuA(m, MF_STRING, ID_LOCATION, "Change location or look...");
   AppendMenuA(m, MF_STRING | (fw_startup_installed() ? MF_CHECKED : 0), ID_STARTUP, "Start with Windows"); AppendMenuA(m, MF_STRING, ID_UPDATE, "Check for updates..."); AppendMenuA(m, MF_STRING, ID_LOG, "Open log");
   AppendMenuA(m, MF_SEPARATOR, 0, NULL); AppendMenuA(m, MF_STRING, ID_UNINSTALL, "Uninstall FlightWall..."); AppendMenuA(m, MF_STRING, ID_QUIT, "Quit (back to my normal wallpaper)");
@@ -236,12 +256,13 @@ static void tray_menu(HWND owner) {
   else if (cmd == ID_QUIT) PostQuitMessage(0);
   else if (cmd >= ID_PLACE0 && cmd < ID_PLACE0 + 8) switch_place(cmd - ID_PLACE0);
   else if (cmd >= ID_THEME0 && cmd < ID_THEME0 + 32) switch_theme(cmd - ID_THEME0);
+  else if (cmd == ID_ICONS) set_desktop_icons(!icons_hidden_any());
   else if (cmd == ID_PLACE_SAVE) { int i = cfg_place_save_current(); if (i >= 0) { save_cfg_keep_attach(); snprintf(balloonText, sizeof balloonText, "Saved %s. Switch places from the FlightWall icon: My places.", cfg.places[i].name); tray_balloon(balloonText); logmsg("saved place %d: %s", i, cfg.places[i].name); } }
   else if (cmd == ID_PLACE_FORGET) { int i = cfg_place_current(); if (i >= 0) { cfg_place_forget(i); save_cfg_keep_attach(); logmsg("forgot saved place"); } }
   else if (cmd == ID_SPOT_TODAY) { spotter_flush(); char *t = malloc(900); if (t) { spotter_summary(t, 900); HANDLE th = CreateThread(NULL, 0, message_thread, t, 0, NULL); if (th) CloseHandle(th); else free(t); } }
   else if (cmd == ID_SPOT_FILE) { spotter_flush(); char p[MAX_PATH]; snprintf(p, sizeof p, "%sspotter.txt", exeDir); if (GetFileAttributesA(p) == INVALID_FILE_ATTRIBUTES) MessageBoxA(owner, "Nothing has been written yet: the list starts once the first plane has been seen.", "FlightWall", MB_OK | MB_ICONINFORMATION); else ShellExecuteA(NULL, "open", p, NULL, exeDir, SW_SHOWNORMAL); }
 }
-static LRESULT CALLBACK trayproc(HWND h, UINT m, WPARAM w, LPARAM l) { if (m == WM_FW_PLACE) { switch_place((int)w); return 0; } if (m == WM_FW_THEME) { switch_theme((int)w); return 0; } if (m == WM_TRAY_BALLOON) { tray_balloon(balloonText); return 0; } if (m == WM_TRAY) { if (l == WM_RBUTTONUP || l == WM_LBUTTONUP) tray_menu(h); return 0; } if (m == WM_CLOSE) { PostQuitMessage(0); return 0; } return DefWindowProcA(h, m, w, l); }
+static LRESULT CALLBACK trayproc(HWND h, UINT m, WPARAM w, LPARAM l) { if (m == WM_FW_ICONS) { set_desktop_icons((int)w); return 0; } if (m == WM_TRAY && l == 0x405 /* NIN_BALLOONUSERCLICK */ && iconHintPending) { iconHintPending = 0; set_desktop_icons(1); return 0; } if (m == WM_FW_PLACE) { switch_place((int)w); return 0; } if (m == WM_FW_THEME) { switch_theme((int)w); return 0; } if (m == WM_TRAY_BALLOON) { tray_balloon(balloonText); return 0; } if (m == WM_TRAY) { if (l == WM_RBUTTONUP || l == WM_LBUTTONUP) tray_menu(h); return 0; } if (m == WM_CLOSE) { PostQuitMessage(0); return 0; } return DefWindowProcA(h, m, w, l); }
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
   switch (m) {
     case WM_PAINT: { PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps); BitBlt(dc, 0, 0, scrW, scrH, memdc, 0, 0, SRCCOPY); EndPaint(h, &ps); return 0; }
@@ -321,7 +342,7 @@ int main(int argc, char **argv) {
   GetModuleFileNameA(NULL, exePath, MAX_PATH); strcpy(exeDir, exePath); { char *s = strrchr(exeDir, '\\'); if (s) s[1] = 0; }
   snprintf(iniPath, sizeof iniPath, "%sflightwall.ini", exeDir); snprintf(logPath, sizeof logPath, "%sflightwall.log", exeDir);
   { WIN32_FILE_ATTRIBUTE_DATA a; if (GetFileAttributesExA(logPath, GetFileExInfoStandard, &a) && a.nFileSizeLow > 256 * 1024) DeleteFileA(logPath); }
-  logfile = fopen(logPath, "a"); strcpy(logPathCopy, logPath); cfg_load();
+  logfile = fopen(logPath, "a"); strcpy(logPathCopy, logPath); SetUnhandledExceptionFilter(crash_filter); cfg_load();
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--frame") && i + 1 < argc) frameOut = argv[++i];
     else if (!strcmp(argv[i], "--fixture") && i + 1 < argc) fixture = argv[++i];
@@ -346,6 +367,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--routes")) routesForced = 1;
     else if (!strcmp(argv[i], "--cursor") && i + 1 < argc) { int cx = -1, cy = -1; sscanf(argv[++i], "%d,%d", &cx, &cy); render_set_cursor(cx, cy); seqCurX = cx; seqCurY = cy; testCursor = 1; }
     else if (!strcmp(argv[i], "--offscreen")) fw_wizard_offscreen = 1;
+    else if (!strcmp(argv[i], "--crashtest")) { logmsg("crash test: about to fail on purpose"); *(volatile int *)0 = 1; }   // test hook: proves the crash line reaches the log
     else if (!strcmp(argv[i], "--selftest") && i + 1 < argc) return fw_selftest(argv[++i]);
     else if (!strcmp(argv[i], "--run")) doRun = 1;
     else if (!strcmp(argv[i], "--quit")) doQuit = 1;
@@ -398,15 +420,15 @@ int main(int argc, char **argv) {
   HANDLE mutex = CreateMutexA(NULL, TRUE, "FlightWallWallpaper"); if (GetLastError() == ERROR_ALREADY_EXISTS) { logmsg("already running"); return 2; }
   HANDLE quitEv = CreateEventA(NULL, TRUE, FALSE, "FlightWallQuit");
   typedef BOOL (WINAPI *SetCtx)(HANDLE); SetCtx setctx = (SetCtx)GetProcAddress(GetModuleHandleA("user32.dll"), "SetProcessDpiAwarenessContext"); if (setctx) setctx((HANDLE)-4); else SetProcessDPIAware();
-  int monX, monY, MW, MH; pick_monitor(&monX, &monY, &MW, &MH); g_monX = monX; g_monY = monY; logmsg("start: monitor %dx%d at (%d,%d)", MW, MH, monX, monY); spotter_sync();
+  int monX, monY, MW, MH; pick_monitor(&monX, &monY, &MW, &MH); g_monX = monX; g_monY = monY; { char os[80]; os_version_text(os, sizeof os); logmsg("FlightWall %s starting on %s", FW_VERSION, os); } logmsg("start: monitor %dx%d at (%d,%d)", MW, MH, monX, monY); spotter_sync();
   WNDCLASSA wc = { 0 }; wc.lpfnWndProc = wndproc; wc.hInstance = GetModuleHandleA(NULL); wc.lpszClassName = "FlightWallWallpaper"; wc.hIcon = LoadIconA(wc.hInstance, MAKEINTRESOURCEA(1)); RegisterClassA(&wc);
   hwnd = CreateWindowExA(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, wc.lpszClassName, "FlightWall", WS_POPUP, monX, monY, MW, MH, NULL, NULL, wc.hInstance, NULL);
   create_dib(MW, MH); apply_layout();
-  int autoAttach = cfg.attach == 7, lastHidden = icons_hidden(); if (autoAttach) cfg.attach = lastHidden ? 5 : 7;
+  lockAttach = (int)GetPrivateProfileIntA("flightwall", "attach_lock", 0, iniPath); int autoAttach = cfg.attach == 7 && !lockAttach, lastHidden = icons_hidden(); if (autoAttach) cfg.attach = lastHidden ? 5 : 7;
   logmsg("desktop icons hidden: %d; attaching with strategy %d", lastHidden, cfg.attach);
   redraw(); attach_to_desktop(); log_desktop_tree("after attaching"); render_invalidate(); redraw();
   WNDCLASSA tc = { 0 }; tc.lpfnWndProc = trayproc; tc.hInstance = wc.hInstance; tc.lpszClassName = "FlightWallTray"; RegisterClassA(&tc);
-  HWND trayWnd = CreateWindowExA(0, tc.lpszClassName, "", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, wc.hInstance, NULL); trayWndG = trayWnd; tray_add(trayWnd);
+  HWND trayWnd = CreateWindowExA(0, tc.lpszClassName, "", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, wc.hInstance, NULL); trayWndG = trayWnd; tray_add(trayWnd); icon_hint();
   if (cfg.updateCheck) { HANDLE t = CreateThread(NULL, 0, update_thread, (LPVOID)0, 0, NULL); if (t) CloseHandle(t); }
   register_notifications();
   // Windows tells us the instant windows are minimised (Win+D) or the foreground changes, so the wallpaper wakes at once instead of at its next look.
@@ -421,12 +443,12 @@ int main(int argc, char **argv) {
       HWND pm = FindWindowA("Progman", NULL); if (!pm || !FindWindowExA(pm, NULL, "SHELLDLL_DefView", NULL)) { lastOccl = now; continue; }
       logmsg("desktop window gone: recreating"); recreate_window(); lastOccl = now; attachVerified = 0; attachTry = 0; visibleSince = 0; continue; }
     if (now - lastIni > 2000) { lastIni = now;
-      if (cfg_changed() || forceReload) { forceReload = 0; int relayout = forceLayout, relook = forceLook; forceLayout = forceLook = 0; FwConfig old = cfg; int keep = cfg.attach; cfg_load(); logmsg("settings changed"); spotter_sync(); autoAttach = cfg.attach == 7; cfg.attach = autoAttach ? keep : cfg.attach;
+      if (cfg_changed() || forceReload) { forceReload = 0; int relayout = forceLayout, relook = forceLook; forceLayout = forceLook = 0; FwConfig old = cfg; int keep = cfg.attach; cfg_load(); logmsg("settings changed"); spotter_sync(); autoAttach = cfg.attach == 7 && !lockAttach; cfg.attach = autoAttach ? keep : cfg.attach;
         if (relayout || old.lat != cfg.lat || old.lon != cfg.lon || old.radiusKm != cfg.radiusKm || old.fontPx != cfg.fontPx) apply_layout();
         else if (relook || strcmp(old.theme, cfg.theme)) { render_setup(memdc, scrW, scrH); logmsg("look changed: theme %s (the data feed is left alone)", cfg.theme); }   // a new theme only repaints: no new request to the plane service
         sync_routes(); battNow = cfg.batterySaver && on_battery(); baseMs = base_ms(); frameMs = baseMs; render_invalidate(); redraw(); }
       if (autoAttach && icons_hidden() != lastHidden) { lastHidden = !lastHidden; cfg.attach = lastHidden ? 5 : 7; logmsg("desktop icons are now %s: re-attaching with strategy %d", lastHidden ? "hidden" : "shown", cfg.attach);
-        recreate_window(); attachVerified = 0; attachTry = 0; visibleSince = 0; } }
+        recreate_window(); attachVerified = 0; attachTry = 0; visibleSince = 0; if (!lastHidden) icon_hint(); else iconHintPending = 0; } }
     if (wakeCheck || now - lastOccl > (paused ? 200 : 500)) { wakeCheck = 0; lastOccl = now; int p = paused_lock || paused_display || paused_manual || desktop_covered(); if (p != paused) { paused = p; route_set_paused(paused); adsb_set_paused(paused && !(cfg.watch[0] && !paused_lock && !paused_display && !paused_manual)); if (paused) logmsg("paused (%s)", paused_lock ? "session locked" : paused_display ? "display off" : paused_manual ? "paused from the tray menu" : coverWhy[0] ? coverWhy : "full-screen app"); else { DWORD lag = wakeAt ? GetTickCount() - wakeAt : 0; logmsg("resumed (%lu ms after Windows reported the change)", (unsigned long)lag); wakeAt = 0; render_invalidate(); } } }
     if (now - lastBatt > 5000) { lastBatt = now; int nb = cfg.batterySaver && on_battery(); if (nb != battNow) { battNow = nb; baseMs = base_ms(); frameMs = baseMs; logmsg(nb ? "on battery: drawing at most 4 frames a second" : "on mains power: back to %d frames a second", cfg.fps); } }
     if (cfg.watch[0] && now - lastWatch > 3000) { lastWatch = now; check_watch(); }
@@ -443,7 +465,9 @@ int main(int argc, char **argv) {
     if (!attachVerified && now - visibleSince > 2500) { // the desktop has been visible a while: is our picture really on it?
       int v = screen_shows_us();
       if (v < 0) visibleSince = now + 7500; else if (v) { attachVerified = 1; logmsg("attachment verified (strategy %d)", cfg.attach); }
-      else { int next = -1; while (attachTry < (int)(sizeof ATTACH_ORDER / sizeof ATTACH_ORDER[0])) { int c = ATTACH_ORDER[attachTry++]; if (c != cfg.attach) { next = c; break; } }
+      else if (lockAttach) { attachVerified = 1; logmsg("attach locked: staying with strategy %d although the picture is not visible", cfg.attach); }
+      else { int next = -1; HWND pmw = FindWindowA("Progman", NULL); int raisedDesk = pmw && (GetWindowLongA(pmw, GWL_EXSTYLE) & 0x00200000L);   // such a desktop never shows children of Progman, so 1, 2 and 3 would only waste a few seconds each
+        while (attachTry < (int)(sizeof ATTACH_ORDER / sizeof ATTACH_ORDER[0])) { int c = ATTACH_ORDER[attachTry++]; if (c == cfg.attach) continue; if (raisedDesk && (c == 1 || c == 2 || c == 3)) continue; next = c; break; }
         if (next < 0) { attachVerified = 1; attachTry = 0; logmsg("no strategy verified; back to the default, will re-check in 5 minutes"); recheckAt = now + 300000; cfg.attach = lastHidden ? 5 : 7; recreate_window(); }
         else { logmsg("not visible with strategy %d; trying %d", cfg.attach, next); cfg.attach = next; recreate_window(); visibleSince = now; } } }
   }

@@ -45,6 +45,15 @@ that day's line mixes both. It stays on your PC and can be switched off in the s
 To change the city later, right-click the small icon near the clock. To stop or remove it, see "Stopping it, or removing it" below.
 Nothing is installed system-wide and no administrator rights are needed.
 
+## If your desktop icons are showing (recent Windows 11)
+
+On Windows 11 24H2 and later (I measured it on build 26200) the desktop is drawn in a new way, and FlightWall's picture can only be seen while the **desktop icons are hidden**.
+This is not special to FlightWall: Lively Wallpaper and Wallpaper Engine have had the same trouble with these Windows versions.
+With the icons showing, the picture is either missing or disappears the moment you press Windows+D, so FlightWall tells you with a message near the clock instead of leaving you with a blank desktop.
+
+To hide the icons, click that message, or right-click the small FlightWall icon near the clock and choose **Hide desktop icons**. The same item shows them again. It does what
+right-click on the desktop, View, Show desktop icons does, and it only happens when you ask. On Windows 10 and older Windows 11 versions the picture sits behind the icons and you do not need to do anything.
+
 ## Stopping it, or removing it
 
 Pick the one you can find first. None of them needs administrator rights.

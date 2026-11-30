@@ -1,6 +1,6 @@
 #pragma once
 #include <stddef.h>
-#define FW_VERSION "1.4.0"
+#define FW_VERSION "1.4.1"
 #define FW_RELEASES_URL "https://github.com/Dheirav/flightwall/releases"
 // Asks GitHub which release is newest. Returns 1 and fills tag and url on success; 0 if GitHub could not be reached or has no release
 // to show (a private repository answers 404). Only the program's own repository is contacted, nothing about the PC is sent.

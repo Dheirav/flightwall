@@ -35,6 +35,8 @@ static void link_named(int csidl, const char *name, char *out, size_t n) { char 
 static void link_path(int csidl, char *out, size_t n) { link_named(csidl, "FlightWall", out, n); }
 // The Start menu entries: found by typing "flightwall" in Start, even when the tray icon is hidden behind the arrow.
 static const char *START_LINKS[][3] = { { "FlightWall", "--run", "Live aircraft wallpaper" }, { "Stop FlightWall", "--quit", "Stop the wallpaper (your normal wallpaper comes back)" }, { "Uninstall FlightWall", "--uninstall-ask", "Remove FlightWall and its settings from this PC" } };
+void fw_unblock_file(const char *path) { char ads[MAX_PATH + 24]; snprintf(ads, sizeof ads, "%s:Zone.Identifier", path); DeleteFileA(ads); }
+int fw_wait_for_window(const char *cls, int ms) { DWORD t0 = GetTickCount(); do { if (FindWindowExA(HWND_MESSAGE, NULL, cls, NULL)) return 1; Sleep(150); } while ((int)(GetTickCount() - t0) < ms); return FindWindowExA(HWND_MESSAGE, NULL, cls, NULL) != NULL; }
 int fw_is_installed(void) { char d[MAX_PATH], e[MAX_PATH]; fw_install_dir(d, sizeof d); snprintf(e, sizeof e, "%s\\FlightWall.exe", d); return GetFileAttributesA(e) != INVALID_FILE_ATTRIBUTES; }
 int fw_startup_installed(void) { char p[MAX_PATH]; link_path(CSIDL_STARTUP, p, sizeof p); return GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES; }
 int fw_startup_set(const char *exe, const char *dir, int on) { char p[MAX_PATH]; link_path(CSIDL_STARTUP, p, sizeof p); if (!on) return DeleteFileA(p) || GetLastError() == ERROR_FILE_NOT_FOUND; return fw_make_shortcut(exe, "--run", dir, "FlightWall", p); }
@@ -47,7 +49,7 @@ int fw_install(const char *srcExe, int startup, int startmenu) {
   snprintf(exe, sizeof exe, "%s\\FlightWall.exe", dir); snprintf(ini, sizeof ini, "%s\\flightwall.ini", dir);
   stop_running();
   if (_stricmp(srcExe, exe)) { // an older copy may still be shutting down, and Windows will not overwrite a program that is open: keep trying for a few seconds
-    int copied = 0; for (int i = 0; i < 30 && !copied; i++) { copied = CopyFileA(srcExe, exe, FALSE); if (!copied) Sleep(300); } if (!copied) return 0; }
+    int copied = 0; for (int i = 0; i < 30 && !copied; i++) { copied = CopyFileA(srcExe, exe, FALSE); if (!copied) Sleep(300); } if (!copied) return 0; fw_unblock_file(exe); }   // the person chose to run this setup, so the copy it makes is not a fresh download: without this Windows asks (or blocks) again at the first launch
   if (cfg.nPlaces == 0 && GetFileAttributesA(ini) != INVALID_FILE_ATTRIBUTES) cfg_places_from(ini);   // reinstalling over an old copy keeps its saved places
   { char saved[MAX_PATH]; strcpy(saved, iniPath); strcpy(iniPath, ini); int ok = cfg_save(); strcpy(iniPath, saved); if (!ok) return 0; }
   if (startmenu) for (int i = 0; i < 3; i++) { link_named(CSIDL_PROGRAMS, START_LINKS[i][0], link, sizeof link); fw_make_shortcut(exe, START_LINKS[i][1], dir, START_LINKS[i][2], link); }
@@ -159,8 +161,13 @@ static void do_install(void) {
   if (fw_wizard_offscreen) { show_page(4); return; }
   read_look(); int ok = fw_install(srcExe, checked(ID_STARTUP), checked(ID_MENU));
   if (!ok) { MessageBoxA(win, "Could not copy the program into place. Is another copy open? Close it and try again.", APP_NAME, MB_OK | MB_ICONERROR); return; }
-  char dir[MAX_PATH], exe[MAX_PATH]; fw_install_dir(dir, sizeof dir); snprintf(exe, sizeof exe, "%s\\FlightWall.exe", dir); ShellExecuteA(NULL, "open", exe, "--run", dir, SW_SHOWNORMAL);
-  show_page(4);
+  char dir[MAX_PATH], exe[MAX_PATH]; fw_install_dir(dir, sizeof dir); snprintf(exe, sizeof exe, "%s\\FlightWall.exe", dir); 
+  SetCursor(LoadCursor(NULL, IDC_WAIT)); HINSTANCE r = ShellExecuteA(NULL, "open", exe, "--run", dir, SW_SHOWNORMAL);
+  int started = (INT_PTR)r > 32 && fw_wait_for_window("FlightWallTray", 12000);   // do not say "running" unless the icon near the clock really exists
+  SetCursor(LoadCursor(NULL, IDC_ARROW));
+  if (!started) { char msg[1000]; snprintf(msg, sizeof msg, "FlightWall is installed, but it did not start: there is no icon near the clock yet.\n\nThe usual reason is Windows Security (or another antivirus) blocking the new file. Please:\n  1. Open Windows Security > Virus & threat protection > Protection history and look for FlightWall. If it was blocked, choose Restore (or Allow).\n  2. Then start it again: press the Windows key, type flightwall and open FlightWall.\n\nIf nothing is listed there, send the file flightwall.log from this folder to whoever gave you the program:\n%s\n\nOpen that folder now?", dir);
+    if (MessageBoxA(win, msg, APP_NAME, MB_YESNO | MB_ICONWARNING) == IDYES) ShellExecuteA(NULL, "open", dir, NULL, NULL, SW_SHOWNORMAL); }
+  show_page(4); if (!started) SetWindowTextA(ctl(0x4002), "FlightWall is installed, but not running yet");
 }
 static void go_next(void) {
   if (page == 1 && !read_where()) return;
@@ -205,7 +212,7 @@ int wizard_run(int mode, const char *exePath, int startPage, int autoCloseSec) {
   mk(0, "STATIC", "See the planes flying over your city, drawn in text, as your desktop wallpaper.", SS_LEFT, X, 78, Wd, 40, 0, fTitle);
   mk(0, "STATIC", "-  The planes come live from free community receivers (adsb.fi, with adsb.lol as backup).", SS_LEFT, X, 136, Wd, 22, 0, 0);
   mk(0, "STATIC", "-  Only the map area you pick is sent: a point and a distance. Nothing about you or this PC. (If you turn on route lookups, the callsigns of planes on screen also go to adsbdb.com.)", SS_LEFT, X, 164, Wd, 40, 0, 0);
-  mk(0, "STATIC", "-  It sits behind your desktop icons and pauses when a window covers it.", SS_LEFT, X, 208, Wd, 22, 0, 0);
+  mk(0, "STATIC", "-  Sits behind your icons (hide them on recent Windows 11); pauses when a window covers it.", SS_LEFT, X, 208, Wd, 22, 0, 0);
   mk(0, "STATIC", "-  Installs for your account only. No administrator needed, nothing system-wide.", SS_LEFT, X, 236, Wd, 22, 0, 0);
   mk(0, "STATIC", "-  Only one animated wallpaper can be on screen. If you use Lively, Wallpaper Engine or similar, switch it off first.", SS_LEFT, X, 264, Wd, 40, 0, 0);
   mk(0, "STATIC", fw_is_installed() ? "FlightWall is already installed on this PC. Press Next to change it, or Uninstall to remove it." : "It takes about a minute: pick your city, pick a look, install.", SS_LEFT, X, 312, Wd, 40, 0, fTitle);
@@ -256,9 +263,9 @@ int wizard_run(int mode, const char *exePath, int startPage, int autoCloseSec) {
   mk(3, "BUTTON", "Add FlightWall to the Start menu", BS_AUTOCHECKBOX | WS_TABSTOP, X, 316, Wd, 24, ID_MENU, 0);
   mk(3, "STATIC", "To change the city later, right-click the FlightWall icon near the clock. To remove it, use that menu or Settings > Apps. You can also just delete the file you downloaded once it is installed.", SS_LEFT, X, 354, Wd, 52, ID_INSTALLINFO, 0);
   // page 4: done
-  mk(4, "STATIC", "FlightWall is running", SS_LEFT, X, 26, Wd, 40, 0, fBig);
-  mk(4, "STATIC", "Look at your desktop: the planes are drawn behind your icons. It can take a few seconds for the first planes to appear.", SS_LEFT, X, 96, Wd, 50, 0, fTitle);
-  mk(4, "STATIC", "Right-click the small FlightWall icon near the clock to pause it, refresh it, change the city or look, or quit.", SS_LEFT, X, 160, Wd, 50, 0, 0);
+  mk(4, "STATIC", "FlightWall is running", SS_LEFT, X, 26, Wd, 40, 0x4002, fBig);
+  mk(4, "STATIC", "Look at your desktop: the planes appear in a few seconds.", SS_LEFT, X, 96, Wd, 50, 0, fTitle);
+  mk(4, "STATIC", "On recent Windows 11 the planes only show while your desktop icons are hidden. If they are showing, FlightWall tells you, and a click on its message hides them. Right-click the small FlightWall icon near the clock to hide or show the icons, pause, change the city or look, or quit.", SS_LEFT, X, 160, Wd, 50, 0, 0);
   hBack = CreateWindowExA(0, "BUTTON", "Back", WS_CHILD | BS_PUSHBUTTON | WS_TABSTOP, SS(CW - 3 * 100 - 2 * 12 - X), SS(CH - 56), SS(100), SS(30), win, (HMENU)ID_BACK, wc.hInstance, NULL);
   hNext = CreateWindowExA(0, "BUTTON", "Next", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON | WS_TABSTOP, SS(CW - 2 * 100 - 12 - X), SS(CH - 56), SS(100), SS(30), win, (HMENU)ID_NEXT, wc.hInstance, NULL);
   HWND hCancel = CreateWindowExA(0, "BUTTON", "Cancel", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON | WS_TABSTOP, SS(CW - 100 - X), SS(CH - 56), SS(100), SS(30), win, (HMENU)IDCANCEL, wc.hInstance, NULL);

@@ -12,6 +12,10 @@ Send them one file: **FlightWall-Setup.exe** (about 2.1 MB, version 1.3). It is 
 They can delete the downloaded file after installing. To change the city later: right-click the small FlightWall
 icon near the clock, then "Change location or look". To stop it: that menu, "Quit", or type `flightwall` in the Start menu and open "Stop FlightWall". To remove it: that menu, "Uninstall FlightWall...", the Start menu entry of the same name, or Settings > Apps. (The README has the full list.)
 
+## If the desktop icons are showing
+On recent Windows 11 (24H2 and later) the planes only show while the desktop icons are hidden. FlightWall tells them with a message near the clock; clicking it, or the item
+"Hide desktop icons" in the FlightWall icon menu, hides them (the same item shows them again). Nothing is hidden unless they ask. Older Windows versions need nothing.
+
 ## If Windows Defender quarantines it
 Unsigned programs that few people have downloaded are sometimes flagged by Defender's cloud check, even when they are fine.
 It happened once (a Trojan-category quarantine on a friend's PC), while a Defender scan on the author's PC found nothing.

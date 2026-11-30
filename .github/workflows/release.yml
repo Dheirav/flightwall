@@ -1,4 +1,4 @@
-# Builds FlightWall-Setup.exe from source. Push a version tag (git tag v1.4.0 && git push --tags) to publish it on a release with
+# Builds FlightWall-Setup.exe from source. Push a version tag (git tag v1.4.1 && git push --tags) to publish it on a release with
 # its SHA-256, so nobody has to trust a file built on someone's PC. "Run workflow" by hand builds it as a download only.
 name: release
 on:

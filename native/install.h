@@ -12,4 +12,6 @@ int fw_startup_installed(void);
 int fw_startup_set(const char *exe, const char *dir, int on);
 int fw_list_monitors(RECT *out, int max);   // the screens, primary first: the order the settings file's monitor number counts in
 int fw_selftest(const char *outPath);       // run the built-in checks, write the report to outPath, return 0 if all passed
+void fw_unblock_file(const char *path);                  // remove the "downloaded from the internet" mark Windows keeps on a copied file (the installed copy would otherwise be treated as a new download)
+int fw_wait_for_window(const char *cls, int ms);         // wait up to ms for a message-only window of that class (the running wallpaper's tray window); 1 if it appeared
 extern int fw_wizard_offscreen;
