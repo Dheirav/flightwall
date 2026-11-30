@@ -16,6 +16,8 @@ icon near the clock, then "Change location or look". To stop it: that menu, "Qui
 On recent Windows 11 (24H2 and later) the planes only show while the desktop icons are hidden. FlightWall tells them with a message near the clock; clicking it, or the item
 "Hide desktop icons" in the FlightWall icon menu, hides them (the same item shows them again). Nothing is hidden unless they ask. Older Windows versions need nothing.
 
+More help, including how to read the log and what each Windows warning means, is in the "Troubleshooting" section of the README.
+
 ## If Windows Defender quarantines it
 Unsigned programs that few people have downloaded are sometimes flagged by Defender's cloud check, even when they are fine.
 It happened once (a Trojan-category quarantine on a friend's PC), while a Defender scan on the author's PC found nothing.

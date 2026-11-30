@@ -8,7 +8,7 @@ static FILETIME lastWrite;
 void cfg_defaults(void) {
   memset(&cfg, 0, sizeof cfg);
   cfg.lat = 51.5074; cfg.lon = -0.1278; strcpy(cfg.place, "London"); cfg.radiusKm = 250; cfg.refreshS = 12; cfg.fps = 8;
-  strcpy(cfg.theme, "dark"); cfg.labCallsign = cfg.labType = cfg.labAlt = cfg.labSpeed = 1; cfg.airports = 1; cfg.cities = 1; cfg.trails = 1; cfg.attach = 7; cfg.names = 1; cfg.batterySaver = 1; cfg.board = 1; cfg.emergency = 1; cfg.spotter = 1;
+  strcpy(cfg.theme, "dark"); cfg.labCallsign = cfg.labType = cfg.labAlt = cfg.labSpeed = 1; cfg.airports = 1; cfg.cities = 1; cfg.trails = 1; cfg.attach = 7; cfg.names = 1; cfg.batterySaver = 1; cfg.board = 1; cfg.emergency = 1; cfg.spotter = 1; cfg.logging = 1;
 }
 static double getd(const char *k, double d) { char b[64], def[64]; snprintf(def, sizeof def, "%.6f", d); GetPrivateProfileStringA("flightwall", k, def, b, sizeof b, iniPath); return atof(b); }
 static int geti(const char *k, int d) { return (int)GetPrivateProfileIntA("flightwall", k, d, iniPath); }
@@ -39,7 +39,7 @@ void cfg_load(void) {
   GetPrivateProfileStringA("flightwall", "theme", cfg.theme, cfg.theme, sizeof cfg.theme, iniPath);
   cfg.labCallsign = geti("label_callsign", 1); cfg.labType = geti("label_type", 1); cfg.labAlt = geti("label_altitude", 1); cfg.labSpeed = geti("label_speed", 1);
   cfg.board = geti("board", 1); cfg.routes = geti("show_routes", 0); cfg.names = geti("names", 1); cfg.batterySaver = geti("battery_saver", 1); cfg.updateCheck = geti("update_check", 0); GetPrivateProfileStringA("flightwall", "watch", "", cfg.watch, sizeof cfg.watch, iniPath);
-  cfg.emergency = geti("emergency_alert", 1); cfg.spotter = geti("spotter_log", 1); load_places(iniPath);
+  cfg.logging = geti("logging", 1); cfg.emergency = geti("emergency_alert", 1); cfg.spotter = geti("spotter_log", 1); load_places(iniPath);
   cfg.airports = geti("airports", 1); cfg.cities = geti("cities", 1); cfg.trails = geti("trails", 1); cfg.monitor = geti("monitor", 0); cfg.attach = geti("attach", 7);
   // Keep every value in a range the program is happy with, whatever was typed into the file.
   if (cfg.lat < -85) cfg.lat = -85; if (cfg.lat > 85) cfg.lat = 85; if (cfg.lon < -180) cfg.lon = -180; if (cfg.lon > 180) cfg.lon = 180;
@@ -57,7 +57,7 @@ int cfg_save(void) {
   wri("version", 2); wr("place", cfg.place); wri("radius_km", cfg.radiusKm); wri("refresh", cfg.refreshS); wri("fps", cfg.fps); wri("font_px", cfg.fontPx); wr("theme", cfg.theme);
   wri("label_callsign", cfg.labCallsign); wri("label_type", cfg.labType); wri("label_altitude", cfg.labAlt); wri("label_speed", cfg.labSpeed);
   wri("board", cfg.board); wri("show_routes", cfg.routes); wri("names", cfg.names); wri("battery_saver", cfg.batterySaver); wri("update_check", cfg.updateCheck); wr("watch", cfg.watch);
-  wri("emergency_alert", cfg.emergency); wri("spotter_log", cfg.spotter);
+  wri("logging", cfg.logging); wri("emergency_alert", cfg.emergency); wri("spotter_log", cfg.spotter);
   for (int i = 0; i < 8; i++) { char key[16], v[160]; snprintf(key, sizeof key, "saved_%d", i); if (i < cfg.nPlaces) { snprintf(v, sizeof v, "%s|%.5f|%.5f|%d", cfg.places[i].name, cfg.places[i].lat, cfg.places[i].lon, cfg.places[i].radiusKm); wr(key, v); } else wr(key, NULL); }
   wri("airports", cfg.airports); wri("cities", cfg.cities); wri("trails", cfg.trails); wri("monitor", cfg.monitor); wri("attach", cfg.attach);
   cfg.configured = 1; stampWrite(); return GetFileAttributesA(iniPath) != INVALID_FILE_ATTRIBUTES;

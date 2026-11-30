@@ -14,6 +14,7 @@ typedef struct {
   int batterySaver;                                     // draw fewer frames while the laptop runs on battery
   int updateCheck;                                      // ask GitHub once at start whether a newer version exists (off unless chosen)
   char watch[160];                                      // comma-separated callsign starts, aircraft types or hex codes to be told about
+  int logging;                                          // keep flightwall.log (on by default; the tray item "Keep a log file" and logging=0 in the ini turn it off)
   int emergency;                                        // tell me when a plane squawks 7700, 7600 or 7500 (on by default; only while the wallpaper is being drawn)
   int spotter;                                          // keep a small daily list of what flew over (a text file on this PC; on by default)
   int nPlaces; struct { char name[40]; double lat, lon; int radiusKm; } places[8];   // places the tray menu can switch between

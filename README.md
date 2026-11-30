@@ -24,7 +24,7 @@ It sits behind your desktop icons and stops drawing when a window covers it.
 Things you can change in the settings window (right-click the tray icon, then "Change location or look"): the colour theme (dark blue, amber, green radar,
 grey, a colour-blind safe one, a light "paper" theme for bright desktops, ocean, sunset and neon); the text size; which screen it uses; what is written beside each plane; battery saving (at most 4 frames a second
 on battery); a list of callsign starts or aircraft types you want a notification for (for example `IGO, B744`); and an opt-in
-check for new versions; emergency alerts; and the daily list. The last page of the setup shows a preview with made-up planes, drawn by the same code as the wallpaper.
+check for new versions; emergency alerts; the daily list; and whether to keep a log file (tray icon, "Keep a log file"). The last page of the setup shows a preview with made-up planes, drawn by the same code as the wallpaper.
 
 **Colour theme.** Right-click the tray icon, then "Colour theme", to change the look at once (the setup window has the same list). Changing it only repaints: it sends no new request to the plane service.
 
@@ -69,8 +69,96 @@ Pick the one you can find first. None of them needs administrator rights.
 Uninstalling removes the program and your settings, the Start menu and Startup shortcuts, and its entry in Settings > Apps.
 It installs no service, no driver, no scheduled task and nothing outside your own Windows user account, so nothing else is left behind. (I checked this by installing and uninstalling it on a real PC and looking for leftovers.)
 
-If Windows Defender quarantines it, that is a false alarm that happens to new unsigned programs, but do not take my word for it:
-the whole source is in this repository and you can build it yourself (below). Check the SHA-256 on the release page against your download.
+If something does not work, or Windows warns you about the file, see "Troubleshooting" next.
+
+## Troubleshooting
+
+Almost every problem so far has had one of three causes: the desktop icons are showing on a recent Windows 11, Windows Security or SmartScreen distrusts a new unsigned
+program, or another wallpaper program is running. Start with the log, because it usually says which one.
+
+### The log: where it is and what it says
+
+The log is a plain text file that stays on your PC, and you can switch it off: right-click the FlightWall icon near the clock and untick **Keep a log file (for troubleshooting)**, or put `logging=0`
+in `flightwall.ini`. Switching it off deletes the log that is there, and nothing is written while it is off. It is also only created when the first line is written, so running the setup window leaves no file behind.
+It is on by default because without it a problem is very hard to find. Since version 1.4.2 it names the *type* of a window that covers your desktop (for example `MozillaWindowClass`) and never its title;
+version 1.4.1 and earlier also wrote titles (a browser tab, an email subject), so read an older log before you share it.
+
+Press **Windows+R**, paste `%LocalAppData%\FlightWall`, press Enter, and open `flightwall.log` (or right-click the FlightWall icon near the clock and choose **Open log**).
+Every start writes `FlightWall <version> starting on Windows <number> build <number>`, then these lines as things happen:
+
+| Line | What it means |
+|---|---|
+| `attachment verified (strategy N)` | The picture is on your desktop. This is the good line. |
+| `paused (<window>)` / `resumed` | A window covers the desktop (so nothing is drawn), or it stopped covering it. Normal. |
+| `screen check ... 0% of the patch matches`, then `not visible with strategy N; trying M` | The picture was not visible, so FlightWall tries the next way of attaching to the desktop. |
+| `no strategy verified` | None of them showed the picture. Usually the desktop icons are showing: see below. |
+| `desktop icons are now shown` / `hidden` | You switched the icons; FlightWall re-attaches. A picture can take about 8 seconds to come back. |
+| `hint: desktop icons are showing ...` | FlightWall told you (the message near the clock) that the icons must be hidden. |
+| `data: N aircraft via adsb.fi` | Planes are arriving. `data:` followed by an error means the plane services did not answer. |
+| `CRASH: exception ... at ...` | The program crashed. Please send the log (see the end of this section). |
+| `quit` as the last line | It closed normally. A log that just stops, with no `quit`, means the program was killed or crashed. |
+
+### The icon appeared near the clock and then disappeared, or nothing shows
+
+- **Version 1.4.0 and earlier could crash** when they checked that the picture was visible and it was not. That happened on recent Windows 11 with the desktop icons showing: the
+  icon appeared near the clock and a few seconds later it was gone, with no message. This is fixed in 1.4.1. Download the latest setup and run it again.
+- If it still vanishes on 1.4.1 or later, send the log (the end of this section). Also open **Windows Security > Virus & threat protection > Protection history** and look for a FlightWall entry:
+  if the file was removed, see "Windows Security says Threat quarantined" below.
+
+### The icon is near the clock but my desktop shows only my normal wallpaper
+
+- **Recent Windows 11 (24H2 and later), desktop icons showing.** This is the usual cause: see "If your desktop icons are showing" above. Click the message, or use **Hide desktop icons** in the FlightWall icon menu.
+  After you switch the icons, wait about 8 seconds: FlightWall tries the ways of attaching in turn until one shows the picture.
+- **Windows+D (Show desktop) makes it disappear while the icons are showing.** Same cause: on those Windows versions Windows seems to raise the desktop above the picture when you press it. With the icons hidden it stays.
+- **Another animated wallpaper is running** (Lively, Wallpaper Engine, Life Clock, a video wallpaper). They draw on the same layer, so only one can be seen. Quit the other one.
+- **A window covers the desktop.** Nothing is drawn while a window covers it, on purpose. Press Windows+D, or look at the log for `paused (...)`.
+
+### Windows says "Windows protected your PC" (SmartScreen)
+
+The setup file is not signed: a code-signing certificate costs money every year, and the free programme for open-source projects wants a project people already know, which a new one is not. Windows shows this
+for any new unsigned file. Choose **More info**, then **Run anyway**. Do not take my word for it: the whole source is in this repository, and you can check that your download is exactly the release. In a
+terminal, `certutil -hashfile FlightWall-Setup.exe SHA256` prints the file's SHA-256, which must match the `.sha256` file next to it on the release page.
+
+### Windows Security says "Threat quarantined" (a "Trojan")
+
+New, small, unsigned programs are sometimes flagged by Windows' cloud-based checks, even when they are fine. "This program is dangerous and executes commands from an attacker" is Microsoft's standard text for
+the whole Trojan category, not a description of what FlightWall does; what it sends is listed under "Where the data comes from, and what it sends". It happened to one friend's PC with an early version.
+
+- **Do not turn Windows Security off.** If you decide to restore the file, first check that its SHA-256 matches the release page (above), because only then is it the file this repository builds.
+- **Please report it.** Open a terminal (Windows key, type `powershell`) and run this one line, which only reads: `Get-MpThreat | Format-List ThreatName,ThreatID,DidThreatExecute,Resources`.
+  Put the threat name in an issue. Microsoft takes false-positive reports about a file at its [malware analysis submission page](https://www.microsoft.com/en-us/wdsi/filesubmission); the name helps.
+- Each new release is a new file, so a flag on one version does not mean the next is flagged.
+
+### The setup says FlightWall is installed but not running
+
+The Finish page waits for the icon near the clock and tells you when it did not appear. The usual cause is Windows Security or another antivirus blocking the new file: check Protection history as above, then start it from the
+Start menu (press the Windows key, type `flightwall`). If nothing is listed there, send the log from the folder the message shows.
+
+### FlightWall runs, but there are no planes
+
+- **Searching or a red message at the top.** The plane services are sometimes slow. If a service refuses (error 403 or 429), FlightWall leaves it alone for 15 minutes and uses the other. The log's `data:` lines say what happened.
+- **Planes only appear where volunteers run receivers.** Big cities are well covered; remote places can be quiet. Try a larger radius in the settings.
+- **No internet.** It needs a connection. It makes about one request every 10 seconds.
+
+### The hover card does not appear
+
+The wallpaper sits behind your windows and lets clicks through, so it cannot receive mouse events; it reads where the pointer is. That only works while the pointer is over the bare desktop, not over a window.
+
+### It uses too much power, or my laptop gets warm
+
+It stops drawing and stops fetching while a window covers the desktop. On battery it draws at most 4 frames a second (settings: "Use less power on battery"). **Pause** in the FlightWall icon menu stops it drawing and stops it using the internet.
+
+### Other things
+
+- **Two monitors:** pick the screen in the settings (the first page, shown when there is more than one). This has not been tested on two real monitors.
+- **A user name with non-English letters:** works on Windows 10 version 1903 and newer.
+- **Removing it:** see "Stopping it, or removing it" above.
+
+### Reporting a problem
+
+Open an issue at [github.com/Dheirav/flightwall/issues](https://github.com/Dheirav/flightwall/issues) and attach `flightwall.log`. It helps to say your Windows version and build number (press Windows+R, type `winver`),
+whether your desktop icons were showing, and what you saw. The log holds your chosen place and the lines above. Version 1.4.1 and earlier also wrote **the titles of the windows that covered your desktop** (a browser tab title or an email subject, for example),
+so read an older log before you post it and delete any line you would rather not share.
 
 ## What you need
 
@@ -83,7 +171,7 @@ the whole source is in this repository and you can build it yourself (below). Ch
 The program asks a free community service (adsb.fi, with adsb.lol as a backup) which planes are near a point. The only things sent
 are that point and a distance. (If you turn on "Show where planes come from and are going", which is off by default, the airline callsigns of the
 planes on screen are also sent, one at a time, to adsbdb.com to look up each flight's origin and destination. Routes are kept in memory only,
-and a route is hidden if it cannot be right for where the plane actually is. adsbdb's route data comes with a no-copying notice, so see `NOTICE`.) They see your internet address, like any website would. There is no account, no tracking and nothing about your PC. The daily list and your saved places stay on your PC.
+and a route is hidden if it cannot be right for where the plane actually is. adsbdb's route data comes with a no-copying notice, so see `NOTICE`.) They see your internet address, like any website would. There is no account, no tracking and nothing about your PC. The daily list, your saved places and the log stay on your PC (the log can be switched off).
 
 Those services have their own rules. adsb.fi is for **personal, non-commercial use** and asks for credit; adsb.lol gives you
 500 requests a day without a key. FlightWall asks about once every 10 seconds, uses adsb.lol only as a backup, and backs off if a
@@ -110,8 +198,8 @@ Useful command-line switches, handy when changing the look without opening a win
     FlightWall.exe --selftest report.txt       # the built-in checks; exit code 0 means they all passed
     FlightWall.exe --wizard --offscreen --page 3   # the setup window placed off the screen, installing and saving nothing, for screenshots
 
-Settings and a log are in `%LOCALAPPDATA%\FlightWall\` (`flightwall.ini`, `flightwall.log`). The log says why it paused, which window
-covered it, and which data source answered.
+Settings and a log are in `%LOCALAPPDATA%\FlightWall\` (`flightwall.ini`, `flightwall.log`). The log says why it paused, which type of window
+covered it (never its title), and which data source answered. It can be switched off (`logging=0`, or the tray item).
 
 ## Tests
 
@@ -122,10 +210,11 @@ window covers it) can only be checked by looking at a real screen.
 
 ## What is tested, and what is not
 
-Tested on one Windows 11 PC: install, update, uninstall; screen sizes from 1280x720 to 5120x1440 (2 to 5 ms a frame); nine places
-including the 180 degree line and both poles; running from a folder with non-English letters in its name.
-Not tested: Windows 10, other people's PCs, multiple monitors, laptops on battery. If it misbehaves for you, open an issue and
-attach `flightwall.log`.
+Tested on one Windows 11 PC (build 26200, 25H2): install, update, uninstall; screen sizes from 1280x720 to 5120x1440 (2 to 5 ms a frame); nine places
+including the 180 degree line and both poles; running from a folder with non-English letters in its name. On that PC I also measured with real screen captures which ways of
+attaching to the desktop show the picture with the desktop icons hidden and showing (see "If your desktop icons are showing"), and that the fix for the crash described in the troubleshooting section works.
+A second Windows 11 PC has been seen only through screenshots, a video and a short log sent by a friend, which is how the crash was found.
+Not tested: Windows 10, a third PC, multiple monitors, laptops on battery. If it misbehaves for you, see "Troubleshooting" and open an issue with `flightwall.log`.
 
 ## Credits
 

@@ -74,13 +74,13 @@ int fw_selftest(const char *outPath) {
     CHECK(w2 && fw_wait_for_window("FlightWallSelfTestWin", 1000), "a window that exists is found at once"); if (w2) DestroyWindow(w2); }
   { // saved places and the new settings, through a real file
     char keep[MAX_PATH], ini[MAX_PATH]; strcpy(keep, iniPath); GetTempPathA(sizeof ini, ini); strcat(ini, "fw-places-test.ini"); DeleteFileA(ini); strcpy(iniPath, ini);
-    cfg_defaults(); CHECK(cfg.emergency == 1 && cfg.spotter == 1, "emergency alerts and the daily list are on unless switched off");
+    cfg_defaults(); CHECK(cfg.emergency == 1 && cfg.spotter == 1 && cfg.logging == 1, "emergency alerts, the daily list and the log are on unless switched off");
     cfg.lat = 13.0827; cfg.lon = 80.2707; strcpy(cfg.place, "Chennai"); cfg.radiusKm = 25; int i0 = cfg_place_save_current();
     cfg.lat = 12.9716; cfg.lon = 77.5946; strcpy(cfg.place, "Bengaluru"); cfg.radiusKm = 100; int i1 = cfg_place_save_current(); int again = cfg_place_save_current();
     CHECK(i0 == 0 && i1 == 1 && again == 1 && cfg.nPlaces == 2, "saving the current place adds it once, and saving it again does not duplicate it");
-    cfg.fontPx = 16; cfg.emergency = 0; cfg.spotter = 0; int saved = cfg_save(); cfg_defaults(); cfg_load();
+    cfg.fontPx = 16; cfg.emergency = 0; cfg.spotter = 0; cfg.logging = 0; int saved = cfg_save(); cfg_defaults(); cfg_load();
     CHECK(saved && cfg.nPlaces == 2 && !strcmp(cfg.places[1].name, "Bengaluru") && cfg.places[1].radiusKm == 100 && fabs(cfg.places[0].lat - 13.0827) < 1e-4, "saved places survive being written to the settings file and read back");
-    CHECK(cfg.fontPx == 16 && cfg.emergency == 0 && cfg.spotter == 0, "the text size (this was never read back before) and the two new switches survive a restart");
+    CHECK(cfg.fontPx == 16 && cfg.emergency == 0 && cfg.spotter == 0 && cfg.logging == 0, "the text size (this was never read back before) and the switches, including the log, survive a restart");
     cfg_place_apply(0); CHECK(!strcmp(cfg.place, "Chennai") && fabs(cfg.lat - 13.0827) < 1e-4 && cfg.radiusKm == 25 && cfg_place_current() == 0, "switching to a saved place sets the place, the position and the radius");
     cfg_place_forget(0); CHECK(cfg.nPlaces == 1 && !strcmp(cfg.places[0].name, "Bengaluru") && cfg_place_current() == -1, "forgetting a place closes the gap");
     cfg.lat = 1; cfg.lon = 1; strcpy(cfg.place, "A|B"); cfg_place_save_current(); CHECK(!strchr(cfg.places[cfg_place_current()].name, '|'), "a bar in a place name cannot break the settings file");
